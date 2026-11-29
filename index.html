@@ -904,6 +904,7 @@ function openForm({title,fields,values={},extra='',onSave,onDelete,host}){
     if(isF&&!host){if(!pkReq('f'))return;Object.assign(out,pkFields('f'))}
     saving=true;let ok;try{ok=await onSave(out)}finally{saving=false} if(ok!==false)closeModal(host);
   });
+  if(m.querySelector('#f_settlement'))vilBind(m);
   const b=m.querySelector('#btn-del');
   if(b)b.addEventListener('click',async()=>{
     if(!b.classList.contains('arm')){b.classList.add('arm');b.textContent='Точно удалить?';return}
@@ -1834,6 +1835,23 @@ const MAPB_UIDS=['u_hgT9ICEs5lsbeakc9Uzojg'];
 let MAPB=false,rmap=false,GEO=null,mapObj=null,mapF={reg:'',did:'',mgr:'',st:{client:1,contact:1,none:1,refused:1}};
 const ST_COL={client:'#2e7d32',contact:'#e08a00',none:'#8a8f98',refused:'#c62828'};
 const geoKey=(rg,dn,s)=>rg+'|'+dn+'|'+s;
+/* село выбирается из справочника района (сёла с координатами для карты); можно вписать своё — тогда точка встанет в центр района */
+const vilNorm=x=>String(x||'').toLowerCase().replace(/^\s*(с|п|а|пос|аул)\.\s*/,'').replace(/ё/g,'е').trim();
+async function vilBind(m){
+  const inp=m.querySelector('#f_settlement'),sel=m.querySelector('#f_did');if(!inp)return;
+  const dl=document.createElement('datalist');dl.id='dl_vil_'+Math.random().toString(36).slice(2,7);m.appendChild(dl);inp.setAttribute('list',dl.id);inp.setAttribute('autocomplete','off');
+  const hint=document.createElement('div');hint.className='muted';hint.style.cssText='font-size:12px;margin-top:3px';inp.insertAdjacentElement('afterend',hint);
+  let names=[];
+  const distOf=()=>{const id=sel?sel.value:'';return S.districts.find(x=>x.id===id)||S.districts.find(x=>x.id===dist)||null};
+  const fill=async()=>{const d=distOf();if(!d){names=[];dl.innerHTML='';return}const G=await loadGeo(),pre=(d.region||'')+'|'+d.name+'|';
+    const seen=new Map();Object.keys(G||{}).forEach(k=>{if(k.startsWith(pre)){const v=k.slice(pre.length);const n=vilNorm(v);if(n&&!seen.has(n))seen.set(n,v)}});
+    names=[...seen.values()].sort((a,b)=>vilNorm(a).localeCompare(vilNorm(b),'ru'));dl.innerHTML=names.map(n=>`<option value="${esc(n)}">`).join('');chk()};
+  const chk=()=>{const v=inp.value.trim();if(!v||!names.length){hint.textContent='';return}
+    const hit=names.find(n=>vilNorm(n)===vilNorm(v));
+    if(hit&&hit!==v){inp.value=hit;hint.textContent='';return}
+    hint.textContent=hit?'':'Такого села нет в справочнике района — выберите из списка, иначе на карте хозяйство встанет в центр района.'};
+  inp.addEventListener('change',chk);inp.addEventListener('blur',chk);if(sel)sel.addEventListener('change',fill);fill();
+}
 function loadAsset(tag,attrs){return new Promise((res,rej)=>{const e=document.createElement(tag);Object.assign(e,attrs);e.onload=res;e.onerror=rej;document.head.appendChild(e)})}
 let leafP=null;
 function loadLeaflet(){if(window.L&&L.markerClusterGroup)return Promise.resolve();if(leafP)return leafP;
