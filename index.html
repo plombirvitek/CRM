@@ -1605,7 +1605,7 @@ function vDash(){
   const regs=[...new Set(D.map(d=>d.region).concat(Object.keys(DS)))].filter(Boolean).sort().map(r=>{const a=D.filter(d=>d.region===r),o=DS[r]||{n:0,sum:0,pre:0,real:0};return {r,farms:a.reduce((s,d)=>s+(d.farmCount||0),0),cont:a.reduce((s,d)=>s+(d.contacted||0),0),c:fromDeals?o.n:a.reduce((s,d)=>s+(d.contracts||0),0),csum:fromDeals?o.sum:null,pre:fromDeals?o.pre:null,sales:fromDeals?o.real:a.reduce((s,d)=>s+(d.sales||0),0)}});
   const today=todayStr(),overdue=S.activities.filter(isOverdue).length,todayN=S.activities.filter(x=>isPlanned(x)&&x.date===today).length;
   const last=S.activities.slice().sort((a,b)=>a.date<b.date?1:a.date>b.date?-1:0).slice(0,8);
-  const bkd=byId(S.settings,'backup'),bkOld=isOwner&&(!bkd||!bkd.at||Date.now()-bkd.at>7*864e5);
+  const bkOld=false;
   return `${bkOld?`<div class="banner" style="margin-bottom:12px">Резервной копии не было больше недели. <button class="btn sm" data-act="bk-go">Сделать копию</button></div>`:''}<div class="spread"><div class="row"><label class="muted" for="sel-q">Квартал</label>${quarterSel()}<label class="muted" for="sel-s">Сезон</label><select id="sel-s" aria-label="Сезон">${[2026,2027,2028].map(y=>`<option value="${y}"${y===dseason?' selected':''}>${y}${y>=2027?' · из сделок':' · из таблиц'}</option>`).join('')}</select></div></div>
   <div class="grid kpis">
     <div class="panel kpi"><h3>Выезды</h3><div class="v">${tv}<span class="muted" style="font-size:14px"> / ${nv}</span></div><div class="s">${pct(tv,nv)}% нормы${p!=null?' · по времени '+p+'%':''}</div></div>
@@ -1804,7 +1804,7 @@ function dupPanel(){
   }).join('');
   const delN=dupDelList().length;
   const autoBtn=delN?'<div style="margin:0 0 10px"><button class="btn pri" data-act="dup-all">'+(dupArm==='__all__'?('Точно удалить '+delN+' лишних копий?'):('Удалить все полностью идентичные ('+delN+')'))+'</button> <span class="muted" style="font-size:12px">уберёт лишние копии там, где совпадает всё (название, контакты, этап, надёжность, дата) в одном районе, оставив по одной</span></div>':'';
-  return '<div class="panel" style="grid-column:1/-1"><h3>Дубликаты хозяйств · групп: '+g.length+'</h3><p style="margin:0 0 6px" class="muted">Хозяйства с одинаковым названием и совпадающими контактами (одинаковые названия с разными контактами не показаны — это разные хозяйства). «Записи идентичны» — совпадают ещё и этап, надёжность и дата. Удалите лишнюю строку кнопкой справа (нажмите дважды для подтверждения). Красным помечены двойники внутри одного района — это обычно и есть случайный повтор.</p>'+autoBtn+body+'</div>';
+  return '<div class="panel" style="grid-column:1/-1"><h3>Дубликаты хозяйств · групп: '+g.length+'</h3><p style="margin:0 0 6px" class="muted">Хозяйства с одинаковым названием: с совпадающими контактами, а также любые одноимённые в одном районе (у таких проверьте контакты — бывает, что это разные хозяйства). Новый двойник в том же районе CRM уже не даст создать. «Записи идентичны» — совпадают ещё и этап, надёжность и дата. Удалите лишнюю строку кнопкой справа (нажмите дважды для подтверждения). Красным помечены двойники внутри одного района — это обычно и есть случайный повтор.</p>'+autoBtn+body+'</div>';
 }
 /* выбор хозяйства из охвата: быстрая запись (p='qa') и формы (p='f') */
 const PK={qa:null,f:null},PKO={qa:'',f:''};
@@ -2844,13 +2844,10 @@ async function backupDownload(){
   render();
 }
 function bkPanel(){
-  const d=byId(S.settings,'backup');
-  const last=d&&d.at?new Date(d.at).toLocaleString('ru-RU',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}):'ещё не делали';
-  return `<div class="panel" style="grid-column:1/-1"><h3>Резервная копия в Excel</h3>
-    <p style="margin:0 0 10px">Все данные CRM одним файлом: журнал, сделки с препаратами, агроном, районы, хозяйства, прайс. Каждая копия — новый файл с датой в папке «${BK_FOLDER}» на вашем Google Диске. ${isOwner?'В файл попадают данные всех менеджеров.':'В файл попадают ваши данные.'}</p>
-    <div class="row" style="margin-bottom:8px"><button class="btn pri" data-act="bk-drive"${bk.busy||!mcp?' disabled':''}>Сохранить на Google Диск</button><button class="btn" data-act="bk-dl"${bk.busy?' disabled':''}>Скачать Excel</button><span class="muted">Последняя копия: ${esc(last)}${d&&d.link?` · <a href="${esc(d.link)}" target="_blank" rel="noopener">открыть</a>`:''}</span></div>
-    ${bk.msg?`<div class="muted" style="font-size:13px">${esc(bk.msg)}</div>`:''}
-    <div class="muted" style="font-size:12px;margin-top:6px">Копия делается по кнопке: страница работает, только пока открыта. Рекомендую делать её раз в неделю.</div></div>`;
+  return `<div class="panel" style="grid-column:1/-1"><h3>Резервная копия</h3>
+    <p style="margin:0 0 10px">Копия всей базы делается <b>автоматически каждую ночь в 23:17</b> в папку «${BK_FOLDER}» на вашем Google Диске (хранятся 30 последних). Если копия или другая автоматизация не сработает — придёт письмо на v.leiman@fmrus.kz.</p>
+    <div class="row" style="margin-bottom:6px"><a class="btn" href="https://drive.google.com/drive/folders/1tyqcdoZwGnUnxOsSGVT0gCCJYOxABdMN" target="_blank" rel="noopener">Открыть папку с копиями</a><button class="btn" data-act="bk-dl"${bk.busy?' disabled':''}>Скачать Excel сейчас</button></div>
+    ${bk.msg?`<div class="muted" style="font-size:13px">${esc(bk.msg)}</div>`:''}</div>`;
 }
 let pnamesP=null;
 function loadPNames(){if(pnamesP)return pnamesP;pnamesP=(async()=>{try{const u=await window.claude.use('user');const a=await u.allProfiles();a.forEach(x=>PNAMES[x.old_uid]=x.name);if(tab==='data'||tab==='agro')render()}catch(e){}})();return pnamesP}
@@ -2885,33 +2882,21 @@ function vData(){
   if(!farmIdx&&db)loadFarmIdx().then(()=>{if(tab==='data')render()});
   const dsc=dupScan(),dn=dsc.blank.length+dsc.dups.length;
   return `<div class="grid cols2">${rolesPanel()}${gramPanel()}${stagePanel()}${dupPanel()}${dn?`<div class="panel" style="grid-column:1/-1"><h3>Дубли в журнале</h3><p style="margin:0 0 10px">Найдено: дублей ${dsc.dups.length} (из них от первой версии загрузки: ${dsc.legacy}), пустых строк (одна дата без клиента и плана) ${dsc.blank.length}. Остаётся запись с более полными данными. Записи, созданные в CRM, не удаляются, если у них есть дубль из таблицы.</p><button class="btn pri" data-act="dup-clean">Удалить ${dn}</button></div>`:''}${bkPanel()}
-    ${frozen()?`<div class="panel"><h3>Загрузка из Google Таблиц</h3><p style="margin:0">Импорт отключён: данные ведутся только в CRM, таблицы «CRM менеджеров ФМРус» и «Анализ охвата СЗР» больше не загружаются.</p></div>`:`<div class="panel"><h3>Загрузка из Google Таблиц</h3>
-      <p style="margin:0 0 10px">Порядок перехода: 1) «Сверить с таблицами» (проверка без записи), 2) если чего-то не хватает, загрузите, 3) повторите сверку, 4) «Закрыть импорт». После этого данные ведутся только в CRM.</p>
-      ${canMcp?'':'<div class="banner">Подключение к Google Таблицам недоступно в этом окне. Откройте страницу в Claude под своим аккаунтом, к которому подключён Google Sheets.</div>'}
-      <div class="row" style="margin-bottom:8px"><button class="btn" data-act="imp-check"${imp.busy||!canMcp?' disabled':''}>Сверить с таблицами</button><button class="btn pri" data-act="imp-journal"${imp.busy||!canMcp?' disabled':''}>Журнал менеджеров и агроном</button><button class="btn pri" data-act="imp-reach"${imp.busy||!canMcp?' disabled':''}>Охват по районам</button><button class="btn danger" data-act="imp-close"${imp.busy?' disabled':''}>Закрыть импорт</button></div>
-      <div class="muted" style="font-size:12px">«CRM менеджеров ФМРус — рабочая»: листы менеджеров и агронома. «Анализ охвата СЗР»: сводки по областям и листы районов. Охват проверяется дольше, там несколько тысяч хозяйств.</div>
-      <div class="prog" id="impbar"><i style="width:${imp.pct}%"></i></div>
-      <div class="log" id="implog">${esc(imp.log.join('\n')||'Журнал загрузки появится здесь.')}</div>
-    </div>`}
     <div class="panel"><h3>Нормы KPI на квартал</h3>
       <form class="f" id="kpiForm"><label class="fld"><span>Выездов на менеджера</span><input id="n_visit" type="number" min="1" value="${N.visit}"></label><label class="fld"><span>Прочих контактов на менеджера</span><input id="n_other" type="number" min="1" value="${N.other}"></label><div class="actions"><span></span><button class="btn pri" type="submit">Сохранить нормы</button></div></form>
       <h3 style="margin-top:18px">В базе</h3>
       <div class="num" style="line-height:1.9">Взаимодействий: ${fmt(S.activities.length)}<br>Выездов агронома: ${fmt(S.agro.length)}<br>Районов: ${fmt(S.districts.length)}<br>Хозяйств: ${fmt(S.districts.reduce((s,d)=>s+(d.farmCount||0),0))}<br>Сделок: ${fmt(S.deals.length)} · Задач: ${fmt(S.tasks.length)}</div>
     </div>
     <div class="panel" style="grid-column:1/-1"><h3>Менеджеры и доступ</h3>
-      <p style="margin:0 0 10px">Каждый менеджер видит только свои данные, вы видите все. Откройте доступ через «Поделиться»: добавьте менеджера по e-mail с правом «Участник». При первом входе он выберет своё имя, оно появится здесь.</p>
-      ${REG.length?`<div class="tbl"><table><thead><tr><th>Аккаунт Claude</th><th>Менеджер в CRM</th><th></th></tr></thead><tbody>${REG.slice().sort((x,y)=>(x.manager||'').localeCompare(y.manager||'','ru')).map(r=>`<tr><td>${esc(names[r.id]||('ID …'+r.id.slice(-6)))}</td><td><select id="rg_${esc(r.id)}">${[...new Set(managers().concat(DIRS()))].map(m=>`<option${m===r.manager?' selected':''}>${esc(m)}</option>`).join('')}</select></td><td class="r"><button class="btn sm danger" data-act="reg-del" data-id="${esc(r.id)}">Убрать</button></td></tr>`).join('')}</tbody></table></div>`:'<div class="muted">Пока никто не входил.</div>'}
+      <p style="margin:0 0 10px">Логин сотрудника и за каким менеджером в CRM он закреплён. Новые логины создаёт Claude по вашей просьбе.</p>
+      ${REG.length?`<div class="tbl"><table><thead><tr><th>Логин</th><th>Менеджер в CRM</th><th></th></tr></thead><tbody>${REG.slice().sort((x,y)=>(x.manager||'').localeCompare(y.manager||'','ru')).map(r=>`<tr><td>${esc(names[r.id]||('ID …'+r.id.slice(-6)))}</td><td><select id="rg_${esc(r.id)}">${[...new Set(managers().concat(DIRS()))].map(m=>`<option${m===r.manager?' selected':''}>${esc(m)}</option>`).join('')}</select></td><td class="r"><button class="btn sm danger" data-act="reg-del" data-id="${esc(r.id)}">Убрать</button></td></tr>`).join('')}</tbody></table></div>`:'<div class="muted">Пока никто не входил.</div>'}
       <h3 style="margin-top:14px">Структура: главы областей и подчинённые</h3>
       <p class="muted" style="margin:0 0 8px;font-size:12.5px">Глава области видит и редактирует хозяйства, журнал, планы и сделки своей области и подчинённых менеджеров. Менеджер видит только своё. По умолчанию подчинённые берутся из менеджеров районов области, ниже можно переназначить.</p>
       <div class="tbl"><table><thead><tr><th>Область</th><th>Глава области</th></tr></thead><tbody>${Object.entries(headsMap()).map(([rg,h])=>`<tr><td>${esc(rg)}</td><td><select data-orgh="${esc(rg)}">${managers().map(m=>`<option${m===h?' selected':''}>${esc(m)}</option>`).join('')}</select></td></tr>`).join('')}</tbody></table></div>
       <div class="tbl" style="margin-top:8px"><table><thead><tr><th>Менеджер</th><th>Подчинён главе области</th></tr></thead><tbody>${managers().map(m=>{const ar=ORG().area||{};const cur=ar[m]||(Object.keys(headsMap()).find(r=>headsMap()[r]===m))||teamRegionOf(m);return `<tr><td>${esc(m)}</td><td><select data-orga="${esc(m)}"><option value="">— не указано —</option>${Object.keys(headsMap()).map(r=>`<option${r===cur?' selected':''}>${esc(r)}</option>`).join('')}</select></td></tr>`}).join('')}</tbody></table></div>
-      ${REG.some(r=>r.id===myUid)?'':`<div style="margin:8px 0"><button class="btn" data-act="reg-test">Закрепить «Лейман Виктор» за моим аккаунтом (тестовый менеджер)</button></div>`}
       ${(()=>{const have=new Set(REG.map(r=>r.manager));const miss=DEFAULT_MGRS.map(x=>x.n).filter(n=>!have.has(n));return miss.length?`<div class="muted" style="margin-top:8px;font-size:12.5px">Ещё не входили: ${miss.map(esc).join(', ')}</div>`:''})()}
     </div>
-    <div class="panel" style="grid-column:1/-1"><h3>Перенос старых общих данных</h3>
-      <p style="margin:0 0 10px">Если вы загружали данные до перехода на личные кабинеты, перенесите их менеджерам. Записи менеджеров, которые ещё не входили, останутся у вас, повторите перенос после их входа.</p>
-      <div class="row"><button class="btn" data-act="migrate"${imp.busy?' disabled':''}>Перенести (старые копии оставить)</button><button class="btn danger" data-act="migrate-del"${imp.busy?' disabled':''}>Перенести и удалить старые копии</button></div>
-    </div>`;
+`;
 }
 
 let whoShown=false;
