@@ -1,5 +1,7 @@
 <!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body><script>/* Слой данных: Supabase вместо базы Claude. Тот же интерфейс window.claude.use('db'|'user'|'downloads'|'mcp'). */
 /* аварийный сброс: index.html?reset=1 очищает сохранённое в браузере (кроме входа) и открывает CRM заново */
+/* самовосстановление: если две загрузки подряд не дошли до конца (браузер завис на старых сохранённых данных) — очищаем их сами */
+(()=>{try{const n=+(localStorage.getItem('crm_boot_fail')||0);if(n>=2){const keep=['crm_sb_session','crm_draft_v1','crm_tab'].map(k=>[k,localStorage.getItem(k)]);localStorage.clear();keep.forEach(([k,v])=>{if(v!=null)localStorage.setItem(k,v)})}else localStorage.setItem('crm_boot_fail',String(n+1))}catch(e){}})();
 (()=>{try{if(/[?&]reset=1/.test(location.search)){const keep=localStorage.getItem('crm_sb_session');localStorage.clear();sessionStorage.clear();if(keep)localStorage.setItem('crm_sb_session',keep);
   const go=()=>location.replace(location.pathname);if(window.caches&&caches.keys)caches.keys().then(ks=>Promise.all(ks.map(k=>caches.delete(k)))).then(go,go);else go();throw 0}}catch(e){if(e===0)throw e}})();
 (()=>{
@@ -800,11 +802,11 @@ function pollQ(k){if(!PWAIT.includes(k))PWAIT.push(k);pPump()}
 const HOT_DAYS=45,FULL_MS=18e5;
 const hotCut=()=>{const d=new Date();d.setDate(d.getDate()-HOT_DAYS);return iso(d)};
 function pPump(){
-  while(pRun<3&&PWAIT.length){const k=PWAIT.shift(),p=PQ.get(k);if(!p)continue;pRun++;p.last=Date.now();
+  while(pRun<(ready&&[...PQ.values()].every(x=>x.ok)?3:6)&&PWAIT.length){const k=PWAIT.shift(),p=PQ.get(k);if(!p)continue;pRun++;p.last=Date.now();
     let ref=null,cut=null;
     if(p.c==='activities'&&p.ok&&Date.now()-(p.full||0)<FULL_MS){try{const c0=hotCut(),q=db.collection(pathOf(p.c,p.u)).where('date','>=',c0);if(q&&typeof q.get==='function'){ref=q;cut=c0}}catch(e){}}
     if(!ref)ref=colRef(p.c,p.u);
-    ref.get().then(s=>{p.ok=true;if(!cut)p.full=Date.now();p.onSnap(s,true,cut)},e=>{if(!p.ok)p.onErr(e)}).finally(()=>{pRun--;setTimeout(pPump,150)})}
+    ref.get().then(s=>{p.ok=true;if(!cut)p.full=Date.now();p.onSnap(s,true,cut)},e=>{if(!p.ok)p.onErr(e)}).finally(()=>{pRun--;setTimeout(pPump,40)})}
 }
 /* журнал опрашиваем каждые 6 минут, сделки/заявки/агроном — раз в 15, районы/планы — раз в 30 */
 const pollEvery=c=>c==='quotes'?12e4:c==='activities'?36e4:(c==='deals'||c==='agro')?9e5:18e5;
@@ -823,7 +825,7 @@ function ensureSubs(){
 }
 function checkReady(){
   if(ready)return;
-  if(SHARED.every(c=>loaded.has(c+'|shared'))&&PERS.every(c=>loaded.has(c+'|'+myUid))&&regReady){ready=true}
+  if(SHARED.every(c=>loaded.has(c+'|shared'))&&PERS.every(c=>loaded.has(c+'|'+myUid))&&regReady){ready=true;setTimeout(()=>{try{localStorage.setItem('crm_boot_fail','0')}catch(e){}},3000)}
 }
 async function putAt(u,col,id,data){
   if(!db){toast('База недоступна, изменения не сохранены');return false}
@@ -867,7 +869,9 @@ async function init(){
 async function loadNames(){
   try{const u=await window.claude.use('user');const ps=await u.profiles(REG.map(r=>r.id));for(const r of REG)names[r.id]=(ps[r.id]&&ps[r.id].name)||''}catch(e){}
 }
-function schedule(){clearTimeout(rt);rt=setTimeout(()=>{if(imp.busy&&tab==='data')return;const a=document.activeElement;if(a&&a.closest&&a.closest('#view')&&/INPUT|TEXTAREA|SELECT/.test(a.tagName)){dirty=true;if(tab==='journal')fillJournal();if(tab==='reach'&&dist)fillFarms();return}render()},150)}
+function schedule(){clearTimeout(rt);rt=setTimeout(()=>{if(imp.busy&&tab==='data')return;const a=document.activeElement;if(a&&a.closest&&a.closest('#view')&&/INPUT|TEXTAREA|SELECT/.test(a.tagName)){dirty=true;if(tab==='journal')fillJournal();if(tab==='reach'&&dist)fillFarms();return}render()},schedWait())}
+/* пока подгружаются кабинеты — перерисовываем реже (меньше нагрузки на слабых компьютерах) */
+function schedWait(){if(!ready)return 300;let pend=0;PQ.forEach(p=>{if(!p.ok)pend++});return pend?700:150}
 document.addEventListener('focusout',()=>{if(dirty){dirty=false;setTimeout(()=>{const a=document.activeElement;if(!(a&&a.closest&&a.closest('#view')&&/INPUT|TEXTAREA|SELECT/.test(a.tagName)))render()},50)}});
 
 /* ---------- формы ---------- */
