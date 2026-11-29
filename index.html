@@ -1787,7 +1787,7 @@ function dupDelList(){
 function dupPanel(){
   if(!farmIdx||!farmIdx.length)return '<div class="panel" style="grid-column:1/-1"><h3>Дубликаты хозяйств</h3><p class="muted">Индекс охвата ещё загружается…</p></div>';
   const nzC=s=>String(s||'').toLowerCase().replace(/\s+/g,' ').trim();
-  const g=dupGroups().filter(arr=>{const c0=nzC(arr[0][10]);return arr.every(f=>nzC(f[10])===c0)||new Set(arr.map(f=>f[8])).size<arr.length});
+  const g=dupGroups().filter(arr=>{const c0=nzC(arr[0][10]);return arr.every(f=>nzC(f[10])===c0)});
   if(!g.length)return '<div class="panel" style="grid-column:1/-1"><h3>Дубликаты хозяйств</h3><p class="muted">Двойников с совпадающими контактами не найдено ('+farmIdx.length+' хозяйств в индексе). Одинаковые названия с разными контактами считаются разными хозяйствами и здесь не показываются.</p></div>';
   const rsk=f=>f[3]&&RISK[f[3]]?RISK[f[3]].n:'—';
   const keyOf=f=>[f[3],f[4],(f[10]||'').trim(),(f[11]||'')].join('§');
@@ -1804,7 +1804,7 @@ function dupPanel(){
   }).join('');
   const delN=dupDelList().length;
   const autoBtn=delN?'<div style="margin:0 0 10px"><button class="btn pri" data-act="dup-all">'+(dupArm==='__all__'?('Точно удалить '+delN+' лишних копий?'):('Удалить все полностью идентичные ('+delN+')'))+'</button> <span class="muted" style="font-size:12px">уберёт лишние копии там, где совпадает всё (название, контакты, этап, надёжность, дата) в одном районе, оставив по одной</span></div>':'';
-  return '<div class="panel" style="grid-column:1/-1"><h3>Дубликаты хозяйств · групп: '+g.length+'</h3><p style="margin:0 0 6px" class="muted">Хозяйства с одинаковым названием: с совпадающими контактами, а также любые одноимённые в одном районе (у таких проверьте контакты — бывает, что это разные хозяйства). Новый двойник в том же районе CRM уже не даст создать. «Записи идентичны» — совпадают ещё и этап, надёжность и дата. Удалите лишнюю строку кнопкой справа (нажмите дважды для подтверждения). Красным помечены двойники внутри одного района — это обычно и есть случайный повтор.</p>'+autoBtn+body+'</div>';
+  return '<div class="panel" style="grid-column:1/-1"><h3>Дубликаты хозяйств · групп: '+g.length+'</h3><p style="margin:0 0 6px" class="muted">Хозяйства с одинаковым названием и совпадающими контактами (одинаковые названия с разными контактами не показаны — это разные хозяйства). Повтор с теми же контактами в том же районе CRM уже не даст создать. «Записи идентичны» — совпадают ещё и этап, надёжность и дата. Удалите лишнюю строку кнопкой справа (нажмите дважды для подтверждения). Красным помечены двойники внутри одного района — это обычно и есть случайный повтор.</p>'+autoBtn+body+'</div>';
 }
 /* выбор хозяйства из охвата: быстрая запись (p='qa') и формы (p='f') */
 const PK={qa:null,f:null},PKO={qa:'',f:''};
