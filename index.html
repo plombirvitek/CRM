@@ -831,7 +831,7 @@ async function putAt(u,col,id,data){
   if(!db){toast('База недоступна, изменения не сохранены');return false}
   const {_u,_us,id:_i,...d}=data;
   try{await db.collection(pathOf(col,u)).doc(id).set(d);const pk=col+'|'+u;if(PQ.has(pk))setTimeout(()=>pollNow(pk),400);return true}
-  catch(e){toast(e&&e.code==='invalid_argument'?'Нет прав на запись.':'Не удалось сохранить: '+((e&&(e.code||e.message))||'ошибка'));return false}
+  catch(e){const dm=e&&e.message&&/DUP_FARM: ([^"]+)/.exec(e.message);if(dm){toast(dm[1].replace(/\\u00ab|\\u00bb/g,'"'));return false}toast(e&&e.code==='invalid_argument'?'Нет прав на запись.':'Не удалось сохранить: '+((e&&(e.code||e.message))||'ошибка'));return false}
 }
 async function put(col,id,data){
   if(SHARED.includes(col)&&!isOwner){toast('Настройки меняет только владелец CRM');return false}
@@ -1787,7 +1787,7 @@ function dupDelList(){
 function dupPanel(){
   if(!farmIdx||!farmIdx.length)return '<div class="panel" style="grid-column:1/-1"><h3>Дубликаты хозяйств</h3><p class="muted">Индекс охвата ещё загружается…</p></div>';
   const nzC=s=>String(s||'').toLowerCase().replace(/\s+/g,' ').trim();
-  const g=dupGroups().filter(arr=>{const c0=nzC(arr[0][10]);return arr.every(f=>nzC(f[10])===c0)});
+  const g=dupGroups().filter(arr=>{const c0=nzC(arr[0][10]);return arr.every(f=>nzC(f[10])===c0)||new Set(arr.map(f=>f[8])).size<arr.length});
   if(!g.length)return '<div class="panel" style="grid-column:1/-1"><h3>Дубликаты хозяйств</h3><p class="muted">Двойников с совпадающими контактами не найдено ('+farmIdx.length+' хозяйств в индексе). Одинаковые названия с разными контактами считаются разными хозяйствами и здесь не показываются.</p></div>';
   const rsk=f=>f[3]&&RISK[f[3]]?RISK[f[3]].n:'—';
   const keyOf=f=>[f[3],f[4],(f[10]||'').trim(),(f[11]||'')].join('§');
