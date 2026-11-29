@@ -3029,8 +3029,20 @@ function rolesPanel(){
   const cell=(u,k)=>`<td style="text-align:center"><input type="checkbox" data-role="${k}" data-u="${esc(u)}"${ROLE(k).includes(u)?' checked':''} aria-label="${esc(k)}"></td>`;
   return `<div class="panel" style="grid-column:1/-1"><h3>Роли и доступы</h3><p class="muted" style="margin:0 0 10px;font-size:13px">Отметьте, у кого какая роль. Изменения сохраняются сразу и действуют после обновления страницы у пользователя. Руководство (полный доступ) задаётся в Supabase.</p>
   <div class="tbl"><table><thead><tr><th>Пользователь</th>${ROLE_L.map(([k,l])=>`<th style="font-size:11px;text-align:center;max-width:110px;white-space:normal">${esc(l)}</th>`).join('')}</tr></thead><tbody>
-  ${people.map(([u,n])=>`<tr><td>${esc(n)}</td>${ROLE_L.map(([k])=>cell(u,k)).join('')}</tr>`).join('')}</tbody></table></div>${teamsBlock()}</div>`;
+  ${people.map(([u,n])=>`<tr><td>${esc(n)}</td>${ROLE_L.map(([k])=>cell(u,k)).join('')}</tr>`).join('')}</tbody></table></div></div>`;
 }
+/* структура: главы областей + кто кому подчинён (одна таблица; команды для доступа синхронизируются автоматически) */
+const orgRegion=m=>{const ar=ORG().area||{},H=headsMap();return ar[m]||Object.keys(H).find(r=>H[r]===m)||teamRegionOf(m)};
+function orgBlock(){
+  const H=headsMap(),regs=Object.keys(H),heads=new Set(Object.values(H)),mg=managers().filter(m=>!heads.has(m)&&m!=='Лейман Виктор');
+  const regSel=(attr,cur)=>`<select ${attr} style="padding:4px 6px;font-size:13px;width:100%;min-width:0"><option value="">— не указано —</option>${regs.map(r=>`<option value="${esc(r)}"${r===cur?' selected':''}>${esc(r)} · ${esc(String(H[r]||'').split(' ')[0])}</option>`).join('')}</select>`;
+  return `<h3 style="margin-top:14px">Структура: главы областей и команды</h3>
+  <p class="muted" style="margin:0 0 8px;font-size:12.5px">Глава видит и редактирует хозяйства своей области, а также журнал, сделки и план своих менеджеров. Менеджер видит только своё.</p>
+  <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:6px 14px;margin-bottom:10px">${regs.map(r=>`<label style="display:grid;grid-template-columns:150px minmax(0,1fr);gap:8px;align-items:center"><b style="font-size:13px">${esc(r)}</b><select data-orgh="${esc(r)}" style="padding:4px 6px;font-size:13px;width:100%;min-width:0">${managers().map(m=>`<option${m===H[r]?' selected':''}>${esc(m)}</option>`).join('')}</select></label>`).join('')}</div>
+  <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:6px 14px">${mg.map(m=>`<label style="display:grid;grid-template-columns:150px minmax(0,1fr);gap:8px;align-items:center;border-top:1px solid var(--line);padding-top:6px"><span style="font-size:13px">${esc(m)}</span>${regSel(`data-orga="${esc(m)}"`,orgRegion(m))}</label>`).join('')}</div>`;
+}
+function orgTeams(o){const H={...HEADS_DEF,...(o.heads||{})},t={};Object.values(H).forEach(h=>{if(h)t[h]=[]});
+  managers().forEach(m=>{if(Object.values(H).includes(m))return;const r=orgRegion(m),h=r&&H[r];if(h&&h!==m)t[h].push(m)});return t}
 function teamsBlock(){
   const heads=[...new Set(Object.values(headsMap()))].filter(Boolean),mg=[...new Set(REG.filter(r=>r.id!=='u_HVD1Vkua53123LHSUSDeIg').map(r=>r.manager).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ru'));
   if(!heads.length)return '';
@@ -3062,10 +3074,7 @@ function vData(){
     <div class="panel" style="grid-column:1/-1"><h3>Менеджеры и доступ</h3>
       <p style="margin:0 0 10px">Логин сотрудника и за каким менеджером в CRM он закреплён. Новые логины создаёт Claude по вашей просьбе.</p>
       ${REG.length?`<div class="tbl"><table><thead><tr><th>Логин</th><th>Менеджер в CRM</th><th></th></tr></thead><tbody>${REG.slice().sort((x,y)=>(x.manager||'').localeCompare(y.manager||'','ru')).map(r=>`<tr><td>${esc(names[r.id]||('ID …'+r.id.slice(-6)))}</td><td><select id="rg_${esc(r.id)}">${[...new Set(managers().concat(DIRS()))].map(m=>`<option${m===r.manager?' selected':''}>${esc(m)}</option>`).join('')}</select></td><td class="r"><button class="btn sm danger" data-act="reg-del" data-id="${esc(r.id)}">Убрать</button></td></tr>`).join('')}</tbody></table></div>`:'<div class="muted">Пока никто не входил.</div>'}
-      <h3 style="margin-top:14px">Структура: главы областей и подчинённые</h3>
-      <p class="muted" style="margin:0 0 8px;font-size:12.5px">Глава области видит и редактирует хозяйства, журнал, планы и сделки своей области и подчинённых менеджеров. Менеджер видит только своё. По умолчанию подчинённые берутся из менеджеров районов области, ниже можно переназначить.</p>
-      <div class="tbl"><table><thead><tr><th>Область</th><th>Глава области</th></tr></thead><tbody>${Object.entries(headsMap()).map(([rg,h])=>`<tr><td>${esc(rg)}</td><td><select data-orgh="${esc(rg)}">${managers().map(m=>`<option${m===h?' selected':''}>${esc(m)}</option>`).join('')}</select></td></tr>`).join('')}</tbody></table></div>
-      <div class="tbl" style="margin-top:8px"><table><thead><tr><th>Менеджер</th><th>Подчинён главе области</th></tr></thead><tbody>${managers().map(m=>{const ar=ORG().area||{};const cur=ar[m]||(Object.keys(headsMap()).find(r=>headsMap()[r]===m))||teamRegionOf(m);return `<tr><td>${esc(m)}</td><td><select data-orga="${esc(m)}"><option value="">— не указано —</option>${Object.keys(headsMap()).map(r=>`<option${r===cur?' selected':''}>${esc(r)}</option>`).join('')}</select></td></tr>`}).join('')}</tbody></table></div>
+      ${orgBlock()}
       ${(()=>{const have=new Set(REG.map(r=>r.manager));const miss=DEFAULT_MGRS.map(x=>x.n).filter(n=>!have.has(n));return miss.length?`<div class="muted" style="margin-top:8px;font-size:12.5px">Ещё не входили: ${miss.map(esc).join(', ')}</div>`:''})()}
     </div>
 `;
@@ -3474,7 +3483,7 @@ document.addEventListener('change',async e=>{
   if(t.id==='va'){viewAs=t.value;PERS.forEach(rebuild);if(dist){dist='';farmsFor=null}render();return}
   if(t.id==='me'){me=t.value;ls('crm_me',me);return}
   if(t.id&&t.id.startsWith('rg_')&&isOwner){const uid=t.id.slice(3);try{await db.collection('reg').doc(uid).set({manager:t.value,at:Date.now()})}catch(err){toast('Не удалось сохранить')}return}
-  if(t.dataset&&(t.dataset.orgh||t.dataset.orga)&&isOwner){const o=ORG();if(t.dataset.orgh)o.heads={...(o.heads||{}),[t.dataset.orgh]:t.value};else o.area={...(o.area||{}),[t.dataset.orga]:t.value};await put('settings','org',o);toast('Структура сохранена');return}
+  if(t.dataset&&(t.dataset.orgh||t.dataset.orga)&&isOwner){const o=ORG();if(t.dataset.orgh)o.heads={...(o.heads||{}),[t.dataset.orgh]:t.value};else o.area={...(o.area||{}),[t.dataset.orga]:t.value};o.teams=orgTeams(o);await put('settings','org',o);render();toast('Структура сохранена');return}
   if(t.id==='sel-q'){qsel=t.value;if(!actAll&&qRange(qsel)[0]<actCutoff()){actAll=true;toast('Загружаю архив журнала…');PQ.forEach((p,k)=>{if(p.c==='activities')pollNow(k)})}render()}
   else if(t.id==='sel-s'){dseason=+t.value;ls('crm_season',t.value);render()}
   else if(t.id==='sel-mgr'){dealMgr=t.value;render()}
