@@ -95,6 +95,7 @@ setInterval(()=>{if(document.hidden||!sess)return;listeners.forEach(l=>l.run())}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&sess)listeners.forEach(l=>l.run())});
 const db={collection:collRef};
 const user={async id(){await ensureLogin();return prof.old_uid},async isOwner(){await ensureLogin();return !!prof.is_admin},
+  async allProfiles(){await ensureLogin();const r=await rest('profiles?select=old_uid,name');return await r.json()},
   async profiles(ids){await ensureLogin();const r=await rest('profiles?select=old_uid,name');const a=await r.json();const m={};a.forEach(x=>m[x.old_uid]=x.name);return Object.fromEntries(ids.map(i=>[i,{id:i,name:m[i]||''}]))}};
 const downloads={async save({filename,data}){if(!(data instanceof Blob)){const x=(filename.split('.').pop()||'').toLowerCase();data=new Blob([data],{type:x==='html'?'text/html;charset=utf-8':x==='xlsx'?'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':x==='pdf'?'application/pdf':x==='csv'?'text/csv;charset=utf-8':'application/octet-stream'})}const a=document.createElement('a');a.href=URL.createObjectURL(data);a.download=filename;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},2000)}};
 window.claude={use:async n=>{if(n==='db'){await ensureLogin();return db}if(n==='user'){await ensureLogin();return user}if(n==='downloads')return downloads;return null}};
@@ -531,8 +532,13 @@ const SHEET_REACH='135eB1VM0RS2Utk01eCSD7JXlo_MTS3FoooppGOR7CeI';
 const NON_JOURNAL=['Понедельник','KPI квартала','История KPI','Справочники','Агроном-консультант'];
 const TYPES=['Выезд','Звонок','WhatsApp','Встреча в офисе','Другое'];
 /* «Звонок от клиента» — дополнительный вид только для Жигаря Василия; руководство видит его в фильтре журнала */
-const IN_CALL='Звонок от клиента',IN_CALL_UIDS=['u_N1mRRDMzV2FoeLW9ulv_1g'];
-const typesFor=cur=>{const t=TYPES.slice();if(IN_CALL_UIDS.includes(myUid))t.splice(2,0,IN_CALL);if(cur&&!t.includes(cur))t.splice(2,0,cur);return t};
+const IN_CALL='Звонок от клиента';
+/* роли и доступы: по умолчанию — как настроено раньше; владелец меняет их в «Данные → Роли и доступы» (settings/org.roles) */
+const ROLE_DEF={agro:['u_bayalin'],acct:['u_sirotina'],inCall:['u_N1mRRDMzV2FoeLW9ulv_1g'],qApprove:['u_myakisheva','u_hgT9ICEs5lsbeakc9Uzojg'],qNag:['u_myakisheva'],map:['u_hgT9ICEs5lsbeakc9Uzojg'],gps:['u_hgT9ICEs5lsbeakc9Uzojg','u_myakisheva']};
+const ROLE_L=[['agro','Агроном (свой журнал выездов + каталог)'],['acct','Бухгалтер (сделки, остатки)'],['inCall','«Звонок от клиента» в журнале'],['qApprove','Согласует заявки на КП'],['qNag','Уведомление о КП до согласования'],['map','Карта хозяйств (бета)'],['gps','Видит GPS-выезды']];
+const ROLE=k=>{const r=(typeof ORG==='function'&&ORG().roles)||null;return r&&Array.isArray(r[k])?r[k]:ROLE_DEF[k]};
+let PNAMES={};
+const typesFor=cur=>{const t=TYPES.slice();if(ROLE('inCall').includes(myUid))t.splice(2,0,IN_CALL);if(cur&&!t.includes(cur))t.splice(2,0,cur);return t};
 const STAGES=[{id:'lead',name:'Лид'},{id:'talks',name:'Переговоры'},{id:'offer',name:'КП отправлено'},{id:'contract',name:'Договор'},{id:'ship',name:'Отгрузка'},{id:'paid',name:'Оплачено'},{id:'lost',name:'Потеряно'}];
 const RISK={green:{n:'Зелёный',d:'Благонадёжный клиент, работаем спокойно',c:'g'},yellow:{n:'Жёлтый',d:'Нужна доп. проверка, работаем с осторожностью',c:'y'},red:{n:'Красный',d:'Не работаем либо только со 100% предоплатой',c:'r'}};
 const RISK_ORD={red:0,yellow:1,green:2};
@@ -567,8 +573,8 @@ const isTop=()=>isOwner||isDir()||isAcct();
 const hd=()=>{if(isTop()||!myReg)return '';const h=headsMap();return Object.keys(h).find(r=>h[r]===myReg.manager)||''};
 const isAdm=()=>isTop()||!!hd();
 /* агроном-консультант: свой журнал выездов + каталог препаратов; его выезды видят руководитель и директор */
-const AGRO_UIDS=['u_bayalin'],AGRO_NAMES={u_bayalin:'Баялин Батыржан'};const isAgro=()=>AGRO_UIDS.includes(myUid);
-const ACCT_UIDS=['u_sirotina'];const isAcct=()=>ACCT_UIDS.includes(myUid);
+const AGRO_NAMES=new Proxy({},{get:(t,k)=>PNAMES[k]?String(PNAMES[k]).replace(/\s*\(.*\)\s*$/,''):(k==='u_bayalin'?'Баялин Батыржан':undefined)});const isAgro=()=>ROLE('agro').includes(myUid);
+const isAcct=()=>ROLE('acct').includes(myUid);
 const STOCK_PUBLIC=false;/* когда раздел откроют всем: true (и stk_flags.public в базе) */
 /* обычный менеджер с закреплённой областью видит все районы этой области (только чтение) */
 const myArea=()=>{if(isTop()||hd()||!myReg)return '';const ar={...AREA_DEF,...(ORG().area||{})};return ar[myReg.manager]||''};
@@ -811,7 +817,7 @@ function ensureSubs(){
   const us=new Set([myUid]);if(isAdm()){REG.forEach(r=>us.add(r.id));if(ORG().ownerUid)us.add(ORG().ownerUid);(ORG().ownerUids||[]).forEach(u=>us.add(u))}
   us.forEach(u=>PERS.forEach(c=>sub(c,u)));
   /* выезды агронома лежат в его кабинете: руководство видит все, глава — по своей команде, менеджер — по своим запросам */
-  if(!isAgro())AGRO_UIDS.forEach(u=>sub('agro',u));
+  if(!isAgro())ROLE('agro').forEach(u=>sub('agro',u));
   /* менеджер видит все хозяйства своих районов: подписываемся на карточки районов всех кабинетов (только чтение), журнал остаётся свой */
   if(!isAdm()){const du=new Set(REG.map(r=>r.id));if(ORG().ownerUid)du.add(ORG().ownerUid);(ORG().ownerUids||[]).forEach(u=>du.add(u));du.forEach(u=>{if(u!==myUid)sub('districts',u)})}
 }
@@ -846,7 +852,7 @@ async function init(){
   try{db=await window.claude?.use?.('db')}catch(e){db=null}
   try{mcp=await window.claude?.use?.('mcp')}catch(e){mcp=null}
   let user=null;try{user=await window.claude?.use?.('user')}catch(e){}
-  if(user){try{myUid=(await user.id())||'';MAPB=MAPB_UIDS.includes(myUid);isOwner=!!(await user.isOwner())}catch(e){}}
+  if(user){try{myUid=(await user.id())||'';isOwner=!!(await user.isOwner())}catch(e){}}
   {const pl=document.getElementById('planLink');if(pl)pl.hidden=!isOwner;const wl=document.getElementById('wbLink');if(wl)wl.hidden=isAcct();const sl=document.getElementById('stockLink');if(sl)sl.hidden=!(STOCK_PUBLIC||isOwner||isAcct())}
   if(isOwner)me=ls('crm_me')||'';
   if(!db||!myUid){ready=true;$('#banner').innerHTML='<div class="banner">Личный кабинет недоступен. Откройте страницу по ссылке из своего аккаунта Claude: иначе данные не сохранятся.</div>';render();return}
@@ -854,7 +860,7 @@ async function init(){
   db.collection('reg').onSnapshot(snap=>{
     REG=snap.docs.map(d=>({id:d.id,...d.data()}));
     myReg=REG.find(r=>r.id===myUid)||null;if(!isTop())me=myReg?myReg.manager:'';else if(!me)me=ls('crm_me')||'';
-    regReady=true;computeTeam();ensureSubs();if(isOwner)loadNames();PERS.forEach(rebuild);checkReady();schedule();
+    regReady=true;computeTeam();ensureSubs();if(isOwner)loadNames();loadPNames();PERS.forEach(rebuild);checkReady();schedule();
     if(isOwner&&loaded.has('settings|shared')&&!ownerKnown())saveOwnerUid();
   },err=>{regReady=true;checkReady();schedule()});
 }
@@ -1614,7 +1620,7 @@ function vDash(){
 }
 
 let GPS=null,gpsBusy=false,gpsWk=0;
-const GPS_SRC='u_hgT9ICEs5lsbeakc9Uzojg',GPS_VIEW=[GPS_SRC,'u_myakisheva'],gpsCan=()=>GPS_VIEW.includes(myUid);
+const GPS_SRC='u_hgT9ICEs5lsbeakc9Uzojg',gpsCan=()=>ROLE('gps').includes(myUid);
 function gpsLoad(){if(gpsBusy||GPS||!db||!myUid||!gpsCan())return;gpsBusy=true;db.collection('mgr/'+GPS_SRC+'/gps').get().then(s=>{GPS=s.docs.map(x=>x.data()||{})}).catch(()=>{GPS=[]}).finally(()=>{gpsBusy=false;if(tab==='dash')render()})}
 function gpsPanel(){
   if(!gpsCan())return '';
@@ -1654,7 +1660,7 @@ function vJournal(){
   </div>
   <div class="spread"><div class="row">${quarterSel()}
     <select id="jf-mgr" aria-label="Менеджер"><option value="">Все менеджеры</option>${managers().map(m=>`<option${m===jf.mgr?' selected':''}>${esc(m)}</option>`).join('')}</select>
-    <select id="jf-type" aria-label="Вид"><option value="">Все виды</option>${(IN_CALL_UIDS.includes(myUid)||isTop()||S.activities.some(x=>x.type===IN_CALL)?typesFor(IN_CALL):TYPES).map(t=>`<option${t===jf.type?' selected':''}>${t}</option>`).join('')}</select>
+    <select id="jf-type" aria-label="Вид"><option value="">Все виды</option>${(ROLE('inCall').includes(myUid)||isTop()||S.activities.some(x=>x.type===IN_CALL)?typesFor(IN_CALL):TYPES).map(t=>`<option${t===jf.type?' selected':''}>${t}</option>`).join('')}</select>
     ${jstChips()}
     <input id="jf-q" type="search" placeholder="Поиск по клиенту и тексту" value="${esc(jf.q)}" style="min-width:220px"></div>
     <span class="muted" id="jcount"></span></div><div id="jnew"></div><div id="jlist"></div>`;
@@ -1722,7 +1728,7 @@ function vKpi(){
 
 function vReach(){
   const D=S.districts;
-  if(MAPB&&rmap)return vMap();
+  if(MAPB()&&rmap)return vMap();
   if(!D.length)return empty('Районов пока нет или они ещё загружаются. Обновите страницу через минуту.','');
   if(dist&&byId(D,dist))return vDistrict(byId(D,dist));
   const regs=[...new Set(D.map(d=>d.region))].sort();
@@ -1730,7 +1736,7 @@ function vReach(){
   const agg=(a)=>({farms:a.reduce((s,d)=>s+(d.farmCount||0),0),cont:a.reduce((s,d)=>s+(d.contacted||0),0),c:a.reduce((s,d)=>s+(d.contracts||0),0),sales:a.reduce((s,d)=>s+(d.sales||0),0),area:a.reduce((s,d)=>s+(d.area||0),0)});
   const list=D.filter(d=>!reg||d.region===reg).sort((x,y)=>(x.region||'').localeCompare(y.region||'','ru')||x.name.localeCompare(y.name,'ru'));
   if(!farmIdx&&db)loadFarmIdx().then(()=>{if(tab==='reach'&&!dist)fillGS()});
-  return `<div class="panel" style="margin-bottom:12px"><input id="gq" type="search" placeholder="Поиск по всем хозяйствам: название, контакт" value="${esc(gq)}" style="width:100%;max-width:520px"><div id="gres"></div>${MAPB?'<div style="margin-top:8px"><button class="btn sm" data-act="reach-map">🗺 Хозяйства на карте <span class="muted">(видно только вам)</span></button></div>':''}<div class="muted" style="font-size:11px;margin-top:6px">v89 · в индексе охвата: ${farmIdx?farmIdx.length:0} хозяйств</div></div>
+  return `<div class="panel" style="margin-bottom:12px"><input id="gq" type="search" placeholder="Поиск по всем хозяйствам: название, контакт" value="${esc(gq)}" style="width:100%;max-width:520px"><div id="gres"></div>${MAPB()?'<div style="margin-top:8px"><button class="btn sm" data-act="reach-map">🗺 Хозяйства на карте <span class="muted">(видно только вам)</span></button></div>':''}<div class="muted" style="font-size:11px;margin-top:6px">v89 · в индексе охвата: ${farmIdx?farmIdx.length:0} хозяйств</div></div>
   <div class="grid kpis">${regs.map(r=>{const g=agg(D.filter(d=>d.region===r));return `<div class="panel kpi card" style="cursor:pointer;${reg===r?'border-color:var(--accent)':''}" data-act="pick-region" data-arg="${esc(r)}"><h3>${esc(r)}</h3><div class="v">${pct(g.cont,g.farms)}%</div><div class="s">${fmt(g.cont)} из ${fmt(g.farms)} хозяйств · ${fmt(g.c)} контрактов · ${short(g.sales)} ₸</div></div>`}).join('')}</div>
   <div class="spread"><span class="muted">${reg?esc(reg)+' · ':''}${list.length} районов. Нажмите на район, чтобы увидеть хозяйства.</span>${reg?'<button class="btn sm" data-act="pick-region" data-arg="">Все области</button>':''}</div>
   <div class="tbl"><table><thead><tr><th>Район</th><th>Менеджеры</th><th class="r">Пашня, га</th><th class="r">Хозяйств</th><th style="min-width:130px">Охвачено</th><th class="r">Контрактов</th><th class="r">Реализация</th></tr></thead><tbody>${list.map(d=>`<tr class="click" data-act="open-dist" data-id="${d.id}"><td><b>${esc(d.name)}</b>${reg?'':`<div class="muted" style="font-size:12px">${esc(d.region)}</div>`}${d.dist?`<div class="muted" style="font-size:12px">${esc(d.dist)} км</div>`:''}</td><td>${esc(d.managerRaw||'')}</td><td class="r num">${d.area?fmt(d.area):''}</td><td class="r num">${d.farmCount?fmt(d.farmCount):''}</td><td>${d.farmCount?`<div style="display:flex;gap:8px;align-items:center"><span class="num" style="width:36px">${pct(d.contacted||0,d.farmCount)}%</span><div class="meter" style="flex:1"><i style="width:${pct(d.contacted||0,d.farmCount)}%"></i></div></div>`:''}</td><td class="r num">${d.contracts?fmt(d.contracts):''}</td><td class="r num">${d.sales?money(d.sales):''}</td></tr>`).join('')}</tbody></table></div>`;
@@ -1831,8 +1837,8 @@ function pkChoose(p,f){pkSet(p,{fid:f[9],u:f[7],did:f[8],name:f[0],where:farmWhe
 const pkFields=(p,name)=>{const n=((pkEl(p,'client')||{}).value||name||'').trim();return PK[p]&&PK[p].name===n?(PK[p].none?{nofarm:true}:{fid:PK[p].fid,fu:PK[p].u,fdist:PK[p].did}):{}};
 
 /* ===== Карта хозяйств (бета: видна только владельцу CRM, пока не опубликована для всех) ===== */
-const MAPB_UIDS=['u_hgT9ICEs5lsbeakc9Uzojg'];
-let MAPB=false,rmap=false,GEO=null,mapObj=null,mapF={reg:'',did:'',mgr:'',st:{client:1,contact:1,none:1,refused:1}};
+const MAPB=()=>ROLE('map').includes(myUid);
+let rmap=false,GEO=null,mapObj=null,mapF={reg:'',did:'',mgr:'',st:{client:1,contact:1,none:1,refused:1}};
 const ST_COL={client:'#2e7d32',contact:'#e08a00',none:'#8a8f98',refused:'#c62828'};
 const geoKey=(rg,dn,s)=>rg+'|'+dn+'|'+s;
 /* село выбирается из справочника района (сёла с координатами для карты); можно вписать своё — тогда точка встанет в центр района */
@@ -2138,13 +2144,11 @@ function qDocKp(q){
   <div style="position:absolute;left:56px;right:56px;bottom:34px;border-top:3px solid #8a5a1c;padding-top:6px;text-align:center;font-size:11.5px;line-height:1.3">${esc(FIRM.addr)}<br>БИН ${esc(FIRM.bin)} · ${esc(FIRM.bank)} · БИК ${esc(FIRM.bik)} · ${esc(FIRM.iban)}</div></div>`;
 }
 /* ---- согласование: директор видит заявки «Отправлена шефу» сразу при входе, пока не согласует ---- */
-const Q_APPROVERS=['u_myakisheva','u_hgT9ICEs5lsbeakc9Uzojg'];   // кто может согласовать/отклонить
-const Q_NAG=['u_myakisheva'];                                      // кому висит уведомление до согласования
-const qCanApprove=()=>Q_APPROVERS.includes(myUid);
+const qCanApprove=()=>ROLE('qApprove').includes(myUid);
 function qPending(){return S.quotes.filter(q=>q.status==='sent').sort((a,b)=>(a.sentAt||a.updatedAt||0)-(b.sentAt||b.updatedAt||0))}
 function qSeen(){try{return JSON.parse(localStorage.getItem('crm_qseen')||'{}')}catch(e){return {}}}
 function qBanner(){
-  if(Q_NAG.includes(myUid)){const L=qPending();if(!L.length)return '';
+  if(ROLE('qNag').includes(myUid)){const L=qPending();if(!L.length)return '';
     return `<div class="banner" style="display:block;border-color:var(--warn,#e08a00)"><b>🔔 Ждут вашего согласования: ${L.length} ${L.length===1?'заявка':L.length<5?'заявки':'заявок'} на КП</b>
     <div style="margin-top:8px;display:grid;gap:6px">${L.map(q=>`<div class="row" style="gap:8px;align-items:center;flex-wrap:wrap"><span style="min-width:0;flex:1 1 260px">№ ${esc(q.num||'')} · <b>${esc(q.client||'')}</b> · ${esc(q.manager||'')} · ${nfmt(q.total||0)} ₸${q.date?' · '+esc(dmy(q.date)):''}</span>
       <button class="btn sm" data-act="qa-open" data-id="${q.id}">Открыть</button><button class="btn sm pri" data-act="qa-ok" data-id="${q.id}">✓ Согласовать</button><button class="btn sm" data-act="qa-no" data-id="${q.id}">✕ Отклонить</button></div>`).join('')}</div></div>`}
@@ -2844,11 +2848,39 @@ function bkPanel(){
     ${bk.msg?`<div class="muted" style="font-size:13px">${esc(bk.msg)}</div>`:''}
     <div class="muted" style="font-size:12px;margin-top:6px">Копия делается по кнопке: страница работает, только пока открыта. Рекомендую делать её раз в неделю.</div></div>`;
 }
+let pnamesP=null;
+function loadPNames(){if(pnamesP)return pnamesP;pnamesP=(async()=>{try{const u=await window.claude.use('user');const a=await u.allProfiles();a.forEach(x=>PNAMES[x.old_uid]=x.name);if(tab==='data'||tab==='agro')render()}catch(e){}})();return pnamesP}
+function rolesPanel(){
+  const people=Object.entries(PNAMES).filter(([u])=>u!=='u_HVD1Vkua53123LHSUSDeIg').sort((a,b)=>a[1].localeCompare(b[1],'ru'));
+  if(!people.length)return '<div class="panel" style="grid-column:1/-1"><h3>Роли и доступы</h3><p class="muted">Загрузка списка пользователей…</p></div>';
+  const cell=(u,k)=>`<td style="text-align:center"><input type="checkbox" data-role="${k}" data-u="${esc(u)}"${ROLE(k).includes(u)?' checked':''} aria-label="${esc(k)}"></td>`;
+  return `<div class="panel" style="grid-column:1/-1"><h3>Роли и доступы</h3><p class="muted" style="margin:0 0 10px;font-size:13px">Отметьте, у кого какая роль. Изменения сохраняются сразу и действуют после обновления страницы у пользователя. Руководство (полный доступ) задаётся в Supabase.</p>
+  <div class="tbl"><table><thead><tr><th>Пользователь</th>${ROLE_L.map(([k,l])=>`<th style="font-size:11px;text-align:center;max-width:110px;white-space:normal">${esc(l)}</th>`).join('')}</tr></thead><tbody>
+  ${people.map(([u,n])=>`<tr><td>${esc(n)}</td>${ROLE_L.map(([k])=>cell(u,k)).join('')}</tr>`).join('')}</tbody></table></div>${teamsBlock()}</div>`;
+}
+function teamsBlock(){
+  const heads=[...new Set(Object.values(headsMap()))].filter(Boolean),mg=[...new Set(REG.filter(r=>r.id!=='u_HVD1Vkua53123LHSUSDeIg').map(r=>r.manager).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ru'));
+  if(!heads.length)return '';
+  return `<h3 style="margin-top:16px">Команды руководителей областей</h3><p class="muted" style="margin:0 0 10px;font-size:13px">Руководитель видит журнал, сделки и план отмеченных менеджеров.</p>
+  <div class="tbl"><table><thead><tr><th>Менеджер</th>${heads.map(h=>`<th style="font-size:11px;text-align:center">${esc(h)}</th>`).join('')}</tr></thead><tbody>
+  ${mg.filter(m=>!heads.includes(m)).map(m=>`<tr><td>${esc(m)}</td>${heads.map(h=>`<td style="text-align:center"><input type="checkbox" data-team="${esc(h)}" data-m="${esc(m)}"${(teamList(h)||[]).includes(m)?' checked':''}></td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+}
+async function teamToggle(h,m,on){
+  const o=ORG(),heads=[...new Set(Object.values(headsMap()))].filter(Boolean),t={};
+  heads.forEach(x=>t[x]=(teamList(x)||[]).slice());const s=new Set(t[h]||[]);on?s.add(m):s.delete(m);t[h]=[...s];
+  const ok=await put('settings','org',{...noId(o),teams:t});toast(ok?'Сохранено':'Не удалось сохранить');
+}
+async function roleToggle(k,u,on){
+  const o=ORG(),r={...(o.roles||{})};const cur=new Set(ROLE(k));on?cur.add(u):cur.delete(u);r[k]=[...cur];
+  for(const [kk] of ROLE_L)if(!r[kk])r[kk]=ROLE(kk).slice();
+  const ok=await put('settings','org',{...noId(o),roles:r});toast(ok?'Сохранено':'Не удалось сохранить');
+}
 function vData(){
+  loadPNames();
   const N=norms(),canMcp=!!mcp;
   if(!farmIdx&&db)loadFarmIdx().then(()=>{if(tab==='data')render()});
   const dsc=dupScan(),dn=dsc.blank.length+dsc.dups.length;
-  return `<div class="grid cols2">${gramPanel()}${stagePanel()}${dupPanel()}${dn?`<div class="panel" style="grid-column:1/-1"><h3>Дубли в журнале</h3><p style="margin:0 0 10px">Найдено: дублей ${dsc.dups.length} (из них от первой версии загрузки: ${dsc.legacy}), пустых строк (одна дата без клиента и плана) ${dsc.blank.length}. Остаётся запись с более полными данными. Записи, созданные в CRM, не удаляются, если у них есть дубль из таблицы.</p><button class="btn pri" data-act="dup-clean">Удалить ${dn}</button></div>`:''}${bkPanel()}
+  return `<div class="grid cols2">${rolesPanel()}${gramPanel()}${stagePanel()}${dupPanel()}${dn?`<div class="panel" style="grid-column:1/-1"><h3>Дубли в журнале</h3><p style="margin:0 0 10px">Найдено: дублей ${dsc.dups.length} (из них от первой версии загрузки: ${dsc.legacy}), пустых строк (одна дата без клиента и плана) ${dsc.blank.length}. Остаётся запись с более полными данными. Записи, созданные в CRM, не удаляются, если у них есть дубль из таблицы.</p><button class="btn pri" data-act="dup-clean">Удалить ${dn}</button></div>`:''}${bkPanel()}
     ${frozen()?`<div class="panel"><h3>Загрузка из Google Таблиц</h3><p style="margin:0">Импорт отключён: данные ведутся только в CRM, таблицы «CRM менеджеров ФМРус» и «Анализ охвата СЗР» больше не загружаются.</p></div>`:`<div class="panel"><h3>Загрузка из Google Таблиц</h3>
       <p style="margin:0 0 10px">Порядок перехода: 1) «Сверить с таблицами» (проверка без записи), 2) если чего-то не хватает, загрузите, 3) повторите сверку, 4) «Закрыть импорт». После этого данные ведутся только в CRM.</p>
       ${canMcp?'':'<div class="banner">Подключение к Google Таблицам недоступно в этом окне. Откройте страницу в Claude под своим аккаунтом, к которому подключён Google Sheets.</div>'}
@@ -3271,6 +3303,7 @@ document.addEventListener('click',async e=>{
   }
 });
 document.addEventListener('change',async e=>{
+  {const t=e.target;if(t&&t.dataset&&t.dataset.role&&isOwner){roleToggle(t.dataset.role,t.dataset.u,t.checked);return}if(t&&t.dataset&&t.dataset.team&&isOwner){teamToggle(t.dataset.team,t.dataset.m,t.checked);return}}
   const t=e.target;
   if(t.id==='va'){viewAs=t.value;PERS.forEach(rebuild);if(dist){dist='';farmsFor=null}render();return}
   if(t.id==='me'){me=t.value;ls('crm_me',me);return}
