@@ -581,8 +581,12 @@ const AGRO_NAMES=new Proxy({},{get:(t,k)=>PNAMES[k]?String(PNAMES[k]).replace(/\
 const isAcct=()=>ROLE('acct').includes(myUid);
 const STOCK_PUBLIC=false;/* когда раздел откроют всем: true (и stk_flags.public в базе) */
 /* обычный менеджер с закреплённой областью видит все районы этой области (только чтение) */
+/* доступ к районам: settings/org.acc[менеджер][id района] = 'r' смотрит | 'w' правит | '-' нет; без записи — по умолчанию (своя область по «Структуре» и районы, где он указан менеджером) */
+function accDef(m,d){if(!m||!d)return '-';const H=headsMap(),R=Object.keys(H);const reg=R.find(r=>H[r]===m)||({...AREA_DEF,...(ORG().area||{})})[m]||R.find(r=>(teamList(H[r])||[]).includes(m))||'';return (reg&&d.region===reg)||parseManagers(d.managerRaw||'').includes(m)?'r':'-'}
+function accOf(m,uid,d,u){if(!d)return '-';if(uid&&(u===uid||d._u===uid||(d._us||[]).includes(uid)))return 'own';const v=(((ORG().acc||{})[m])||{})[d.id];return v==='r'||v==='w'||v==='-'?v:accDef(m,d)}
+const accMe=(d,u)=>isAdm()?'w':accOf(myReg&&myReg.manager,myUid,d,u);
 const myArea=()=>{if(isTop()||hd()||!myReg)return '';const m=myReg.manager,ar={...AREA_DEF,...(ORG().area||{})};if(ar[m])return ar[m];const H=headsMap();return Object.keys(H).find(r=>(teamList(H[r])||[]).includes(m))||''};
-const dScope=(d,u)=>isOwner||(hd()?d.region===hd():(myArea()?(d.region===myArea()||u===myUid):true));
+const dScope=(d,u)=>isAdm()||accMe(d,u)!=='-';
 const mineDist=d=>!!d&&((d._us||[]).includes(myUid)||d._u===myUid);
 let TEAM=new Set();
 /* команды: руководитель -> его менеджеры (не зависит от области) */
@@ -756,13 +760,13 @@ function rebuild(c){
   rebuild0(c);
   const hr=hd();
   if(hr){
-    if(c==='districts')S.districts=S.districts.filter(d=>d.region===hr);
+    if(c==='districts')S.districts=S.districts.filter(d=>accMe(d)!=='-');
     else S[c]=S[c].filter(d=>TEAM.has(mgrOf(c,d))||(d._u===myUid&&!mgrOf(c,d)));
   }
-  else if(c==='districts'&&!isAdm()){const ar=myArea(),me0=myReg&&myReg.manager;S.districts=S.districts.filter(d=>(ar&&d.region===ar)||mineDist(d)||(me0&&parseManagers(d.managerRaw||'').includes(me0)))}
+  else if(c==='districts'&&!isAdm()){S.districts=S.districts.filter(d=>accMe(d)!=='-')}
   if(c==='agro'&&!isAdm()&&!isAgro()){const me0=myReg&&myReg.manager;S.agro=S.agro.filter(d=>d._u===myUid||(me0&&mgrOf('agro',d)===me0))}
   if(!isAdm()||!viewAs)return;
-  if(c==='districts'){const va={...AREA_DEF,...(ORG().area||{})}[viewAs]||'';S.districts=S.districts.filter(d=>parseManagers(d.managerRaw||'').includes(viewAs)||(va&&d.region===va))}
+  if(c==='districts'){const vu=uidOfMgr(viewAs);S.districts=S.districts.filter(d=>accOf(viewAs,vu,d)!=='-')}
   else S[c]=S[c].filter(d=>mgrOf(c,d)===viewAs);
 }
 function rebuild0(c){
@@ -1538,7 +1542,7 @@ function productForm(id){
   });
 }
 /* совместный доступ к районам (таблица grants в Supabase) */
-const grantOk=(u,d)=>!!d&&(window.__GR||[]).includes('mgr/'+u+'/districts/'+d.id+'/');
+const grantOk=(u,d)=>!!d&&((window.__GR||[]).includes('mgr/'+u+'/districts/'+d.id+'/')||(!isAdm()&&accMe(d)==='w'));
 const shareU=d=>((d&&d._us)||[]).find(u=>grantOk(u,d))||'';
 function farmForm(id,ext){
   const f=ext?ext.f:(id?byId(FARMS,id):null), d=ext?ext.d:byId(S.districts,farmsFor);
@@ -3036,7 +3040,7 @@ function loadPNames(){if(pnamesP)return pnamesP;pnamesP=(async()=>{try{const u=a
 const ROLE_SH={agro:'Агроном',acct:'Бухгалтер',inCall:'Звонок клиента',qApprove:'Согласует КП',qNag:'Уведомл. о КП',map:'Карта',scheme:'Схема защиты',gps:'GPS'};
 function rolesPanel(){
   const ids=new Set(Object.keys(PNAMES).concat(REG.map(r=>r.id)));
-  const nm=u=>PNAMES[u]||names[u]||'ID …'+u.slice(-6);
+  const nm=u=>PNAMES[u]||names[u]||((REG.find(r=>r.id===u)||{}).manager)||'ID …'+u.slice(-6);
   const people=[...ids].map(u=>[u,nm(u),REG.find(r=>r.id===u)]).sort((a,b)=>a[1].localeCompare(b[1],'ru'));
   if(!people.length)return '<div class="panel"><h3>Сотрудники и роли</h3><p class="muted">Загрузка списка пользователей…</p></div>';
   const mopts=[...new Set(managers().concat(DIRS()))];
@@ -3046,6 +3050,32 @@ function rolesPanel(){
   ${people.map(([u,n,r])=>`<tr><td style="white-space:nowrap">${esc(n)}</td><td>${r?`<select id="rg_${esc(u)}" aria-label="Менеджер в CRM">${mopts.concat(mopts.includes(r.manager)?[]:[r.manager]).map(m=>`<option${m===r.manager?' selected':''}>${esc(m)}</option>`).join('')}</select>`:'<span class="muted">—</span>'}</td>${ROLE_L.map(([k])=>cell(u,k)).join('')}<td class="r">${r?`<button class="btn sm danger" data-act="reg-del" data-id="${esc(u)}" title="Отвязать логин от менеджера" aria-label="Убрать">×</button>`:''}</td></tr>`).join('')}</tbody></table></div>
   ${(()=>{const have=new Set(REG.map(r=>r.manager));const miss=DEFAULT_MGRS.map(x=>x.n).filter(n=>!have.has(n));return miss.length?`<div class="muted" style="margin-top:6px;font-size:12.5px">Ещё не входили: ${miss.map(esc).join(', ')}</div>`:''})()}</div>`;
 }
+let accM='';
+const REG_ORD=['Акмолинская область','СКО','Костанайская область'];
+function accPanel(){
+  const ms=managers().filter(m=>m!=='Лейман Виктор');if(!ms.length)return '';if(!ms.includes(accM))accM=ms[0];
+  const uid=uidOfMgr(accM),G={};S.districts.forEach(d=>{const r=d.region||'Без области';(G[r]=G[r]||[]).push(d)});
+  const regs=Object.keys(G).sort((a,b)=>{const ia=REG_ORD.indexOf(a),ib=REG_ORD.indexOf(b);return (ia<0?99:ia)-(ib<0?99:ib)||a.localeCompare(b,'ru')});
+  const ex=((ORG().acc||{})[accM])||{},nEx=Object.keys(ex).length;
+  const cnt={own:0,w:0,r:0};S.districts.forEach(d=>{const v=accOf(accM,uid,d);if(cnt[v]!=null)cnt[v]++});
+  const block=r=>{const L=G[r].slice().sort((a,b)=>String(a.name).localeCompare(String(b.name),'ru'));
+    return `<div style="border:1px solid var(--line);border-radius:8px;padding:8px 10px;min-width:0">
+     <div class="spread" style="gap:6px;flex-wrap:wrap;margin-bottom:4px"><b style="font-size:13.5px">${esc(r)}</b><span class="row" style="gap:4px"><span class="muted" style="font-size:11.5px">все:</span><button class="btn sm" data-act="acc-bulk" data-arg="${esc(r)}|-" title="Не видит районы области">нет</button><button class="btn sm" data-act="acc-bulk" data-arg="${esc(r)}|r">смотрит</button><button class="btn sm" data-act="acc-bulk" data-arg="${esc(r)}|w">правит</button></span></div>
+     <div style="display:grid;grid-template-columns:minmax(0,1fr) 64px 64px;gap:0 4px;align-items:center;font-size:13px">
+      <span class="muted" style="font-size:10.5px;text-transform:uppercase;letter-spacing:.04em;padding:4px 0">Район</span><span class="muted" style="font-size:10.5px;text-align:center">Смотрит</span><span class="muted" style="font-size:10.5px;text-align:center">Правит</span>
+      ${L.map(d=>{const v=accOf(accM,uid,d),own=v==='own',bt='border-top:1px solid var(--line);padding:4px 0;'+(v==='-'?'opacity:.55;':'');
+      return `<span style="${bt}min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(d.name)}: хозяйств ${d.farmCount||0}">${esc(d.name)} <span class="muted" style="font-size:11px">${fmt(d.farmCount||0)}</span>${own?' <span class="chip ok" style="font-size:10px">свой</span>':''}${(d._us||[]).length>1?` <span class="muted" style="font-size:10.5px" title="Хозяйства района лежат в ${(d._us||[]).length} кабинетах">×${(d._us||[]).length}</span>`:''}</span>
+       <span style="${bt}text-align:center"><input type="checkbox" data-acc="${esc(d.id)}" data-lv="r"${own||v!=='-'?' checked':''}${own?' disabled':''} aria-label="${esc(d.name)}: смотрит"></span>
+       <span style="${bt}text-align:center"><input type="checkbox" data-acc="${esc(d.id)}" data-lv="w"${own||v==='w'?' checked':''}${own?' disabled':''} aria-label="${esc(d.name)}: правит"></span>`}).join('')}</div></div>`};
+  return `<div class="panel"><h3>Доступ к районам</h3>
+   <p class="muted" style="margin:0 0 8px;font-size:12.5px">Выберите менеджера и отметьте, какие районы он смотрит и в каких правит хозяйства. Свои районы (хозяйства лежат в его кабинете) он правит всегда. По умолчанию менеджер смотрит свою область из «Структуры». Правка действует сразу, новый список районов — после обновления страницы у менеджера.</p>
+   <div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:8px">${ms.map(m=>`<button class="btn sm${m===accM?' pri':''}" data-act="acc-m" data-arg="${esc(m)}">${esc(m)}</button>`).join('')}</div>
+   <div class="spread" style="flex-wrap:wrap;gap:6px;margin-bottom:8px;font-size:13px"><span><b>${esc(accM)}</b>: свои ${cnt.own} · правит ${cnt.w} · смотрит ${cnt.r}</span>${nEx?`<button class="btn sm" data-act="acc-reset" title="Убрать ручные настройки этого менеджера">Сбросить к умолчанию (${nEx})</button>`:''}</div>
+   <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:10px">${regs.map(block).join('')}</div></div>`;
+}
+async function accSet(m,list){const o=ORG(),A={...(o.acc||{})},mm={...(A[m]||{})},uid=uidOfMgr(m);
+  list.forEach(([d,v])=>{if(!d||accOf(m,uid,d)==='own')return;if(v===accDef(m,d))delete mm[d.id];else mm[d.id]=v});
+  if(Object.keys(mm).length)A[m]=mm;else delete A[m];o.acc=A;const ok=await put('settings','org',o);render();if(ok)toast('Доступ сохранён')}
 /* структура: главы областей + кто кому подчинён (одна таблица; команды для доступа синхронизируются автоматически) */
 const orgRegion=m=>{const ar={...AREA_DEF,...(ORG().area||{})},H=headsMap(),R=Object.keys(H);return ar[m]||R.find(r=>H[r]===m)||R.find(r=>(teamList(H[r])||[]).includes(m))||teamRegionOf(m)};
 function orgBlock(){
@@ -3082,7 +3112,7 @@ function vData(){
   if(!farmIdx&&db)loadFarmIdx().then(()=>{if(tab==='data')render()});
   const dsc=dupScan(),dn=dsc.blank.length+dsc.dups.length;
   const nav=`<div class="row" role="group" aria-label="Раздел" style="margin-bottom:12px"><button class="btn sm${dSub==='people'?' pri':''}" data-act="d-sub" data-arg="people">Сотрудники и структура</button><button class="btn sm${dSub==='svc'?' pri':''}" data-act="d-sub" data-arg="svc">Сервис и настройки${dn?' · '+dn:''}</button></div>`;
-  if(dSub!=='svc')return nav+`<div style="display:grid;gap:12px">${rolesPanel()}<div class="panel">${orgBlock()}</div></div>`;
+  if(dSub!=='svc')return nav+`<div style="display:grid;gap:12px">${rolesPanel()}<div class="panel">${orgBlock()}</div>${isOwner?accPanel():''}</div>`;
   const st=[['Взаимодействий',S.activities.length],['Выездов агронома',S.agro.length],['Районов',S.districts.length],['Хозяйств',S.districts.reduce((s,d)=>s+(d.farmCount||0),0)],['Сделок',S.deals.length],['Задач',S.tasks.length]];
   return nav+`<div class="dgrid">
     <div class="panel"><h3>В базе</h3><div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px">${st.map(([k,v])=>`<div><div class="num" style="font-size:18px;font-weight:700">${fmt(v)}</div><div class="muted" style="font-size:11.5px">${k}</div></div>`).join('')}</div></div>
@@ -3434,6 +3464,9 @@ document.addEventListener('click',async e=>{
   else if(a==='reg-del'){try{await db.collection('reg').doc(id).delete()}catch(err){toast('Не удалось убрать')}}
   else if(a==='migrate'||a==='migrate-del')runMigrate(a==='migrate-del');
   else if(a==='prod-sub'){cf.sub=arg;render()}
+  else if(a==='acc-m'){accM=arg;render()}
+  else if(a==='acc-bulk'&&isOwner){const p=arg.lastIndexOf('|'),r=arg.slice(0,p),v=arg.slice(p+1);await accSet(accM,S.districts.filter(d=>(d.region||'Без области')===r).map(d=>[d,v]))}
+  else if(a==='acc-reset'&&isOwner){const o=ORG(),A={...(o.acc||{})};delete A[accM];o.acc=A;await put('settings','org',o);render();toast('Сброшено')}
   else if(a==='d-sub'){dSub=arg;try{localStorage.setItem('crm_dsub',arg)}catch(e){}render()}
   else if(a==='open-prod')openProduct(+id);
   else if(a==='prod-pdf')prodPdfPrev(+id);
@@ -3496,6 +3529,7 @@ document.addEventListener('change',async e=>{
   if(t.id==='va'){viewAs=t.value;PERS.forEach(rebuild);if(dist){dist='';farmsFor=null}render();return}
   if(t.id==='me'){me=t.value;ls('crm_me',me);return}
   if(t.id&&t.id.startsWith('rg_')&&isOwner){const uid=t.id.slice(3);try{await db.collection('reg').doc(uid).set({manager:t.value,at:Date.now()})}catch(err){toast('Не удалось сохранить')}return}
+  if(t.dataset&&t.dataset.acc&&isOwner){const d=byId(S.districts,t.dataset.acc);const v=t.dataset.lv==='w'?(t.checked?'w':'r'):(t.checked?'r':'-');await accSet(accM,[[d,v]]);return}
   if(t.dataset&&(t.dataset.orgh||t.dataset.orga)&&isOwner){const o=ORG();if(t.dataset.orgh)o.heads={...(o.heads||{}),[t.dataset.orgh]:t.value};else o.area={...(o.area||{}),[t.dataset.orga]:t.value};{const hs=new Set(Object.values(headsMap())),ar={...(o.area||{})};managers().forEach(m=>{if(!hs.has(m)&&ar[m]==null){const r=orgRegion(m);if(r)ar[m]=r}});o.area=ar}o.teams=orgTeams(o);await put('settings','org',o);render();toast('Структура сохранена');return}
   if(t.id==='sel-q'){qsel=t.value;if(!actAll&&qRange(qsel)[0]<actCutoff()){actAll=true;toast('Загружаю архив журнала…');PQ.forEach((p,k)=>{if(p.c==='activities')pollNow(k)})}render()}
   else if(t.id==='sel-s'){dseason=+t.value;ls('crm_season',t.value);render()}
