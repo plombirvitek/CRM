@@ -816,9 +816,11 @@ const pollAll=()=>{if(document.visibilityState!=='visible')return;const now=Date
 const pollNow=k=>{const p=PQ.get(k);if(p){p.full=0;pollQ(k)}};
 setInterval(pollAll,60000);
 document.addEventListener('visibilitychange',pollAll);
+/* кабинеты, у которых есть районы в общем индексе: руководство видит их всегда, даже если логин отвязан */
+const FXU=new Set();
 function ensureSubs(){
   SHARED.forEach(c=>sub(c,'shared'));
-  const us=new Set([myUid]);if(isAdm()){REG.forEach(r=>us.add(r.id));if(ORG().ownerUid)us.add(ORG().ownerUid);(ORG().ownerUids||[]).forEach(u=>us.add(u))}
+  const us=new Set([myUid]);if(isAdm()){REG.forEach(r=>us.add(r.id));FXU.forEach(u=>us.add(u));if(ORG().ownerUid)us.add(ORG().ownerUid);(ORG().ownerUids||[]).forEach(u=>us.add(u))}
   us.forEach(u=>PERS.forEach(c=>sub(c,u)));
   /* выезды агронома лежат в его кабинете: руководство видит все, глава — по своей команде, менеджер — по своим запросам */
   if(!isAgro())ROLE('agro').forEach(u=>sub('agro',u));
@@ -1300,6 +1302,7 @@ async function loadFarmIdx(force){
     /* общий индекс: вся коллекция fidx одним запросом */
     let have=new Map(),ok=false;
     try{const snap=await db.collection('fidx').get();snap.docs.forEach(x=>have.set(x.id,x.data()||{}));ok=true}catch(e){}
+    if(ok&&isAdm()){let nu=false;have.forEach((e,k)=>{const p=k.lastIndexOf('_d_');const u=p>0?k.slice(0,p):'';if(u&&!FXU.has(u)&&!(store.districts||{})[u]&&u!==myUid){FXU.add(u);nu=true}});if(nu)setTimeout(ensureSubs,0)}
     if(!ok){
       /* индекс не прочитался (лимит чтений?) — не теряем кэш, помечаем неполным, повтор позже */
       if(dirtyFresh&&dirtyKeys&&farmIdx)farmIdx=farmIdx.filter(f=>!dirtyKeys.has(f[7]+'|'+f[8])).concat(dirtyFresh).sort((a,b)=>a[0]<b[0]?-1:1);
