@@ -3033,7 +3033,7 @@ function loadPNames(){if(pnamesP)return pnamesP;pnamesP=(async()=>{try{const u=a
 const ROLE_SH={agro:'Агроном',acct:'Бухгалтер',inCall:'Звонок клиента',qApprove:'Согласует КП',qNag:'Уведомл. о КП',map:'Карта',scheme:'Схема защиты',gps:'GPS'};
 function rolesPanel(){
   const ids=new Set(Object.keys(PNAMES).concat(REG.map(r=>r.id)));
-  const nm=u=>PNAMES[u]||names[u]||(u==='u_HVD1Vkua53123LHSUSDeIg'?'Лейман (тест)':'ID …'+u.slice(-6));
+  const nm=u=>PNAMES[u]||names[u]||'ID …'+u.slice(-6);
   const people=[...ids].map(u=>[u,nm(u),REG.find(r=>r.id===u)]).sort((a,b)=>a[1].localeCompare(b[1],'ru'));
   if(!people.length)return '<div class="panel"><h3>Сотрудники и роли</h3><p class="muted">Загрузка списка пользователей…</p></div>';
   const mopts=[...new Set(managers().concat(DIRS()))];
