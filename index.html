@@ -586,8 +586,12 @@ function accDef(m,d){if(!m||!d)return '-';const H=headsMap(),R=Object.keys(H);co
 const accIsOwn=(uid,d,u)=>!!(uid&&d&&(u===uid||d._u===uid||(d._us||[]).includes(uid)));
 function accOf(m,uid,d,u){if(!d)return '-';const v=(((ORG().acc||{})[m])||{})[d.id];if(v==='r'||v==='w'||v==='-')return v;return accIsOwn(uid,d,u)?'own':accDef(m,d)}
 /* может ли текущий пользователь править хозяйства района в кабинете u */
-const edOk=(u,d)=>isAdm()||(u===myUid?!['r','-'].includes(accMe(d,u)):grantOk(u,d));
+const edOk=(u,d,f)=>isAdm()||farmMine(f)||(u===myUid?!['r','-'].includes(accMe(d,u)):grantOk(u,d));
 const accMe=(d,u)=>isAdm()?'w':accOf(myReg&&myReg.manager,myUid,d,u);
+/* хозяйства, где пользователь указан ответственным: видит и правит их даже в закрытом районе */
+const MYFD=new Set();const myMgrN=()=>(myReg&&myReg.manager)||'';
+const farmMine=f=>!!f&&!!myMgrN()&&String(f.manager||'').trim()===myMgrN();
+const dVis=(d,u)=>accMe(d,u)!=='-'||(!isAdm()&&!!d&&MYFD.has(d.id));
 const myArea=()=>{if(isTop()||hd()||!myReg)return '';const m=myReg.manager,ar={...AREA_DEF,...(ORG().area||{})};if(ar[m])return ar[m];const H=headsMap();return Object.keys(H).find(r=>(teamList(H[r])||[]).includes(m))||''};
 const dScope=(d,u)=>isAdm()||accMe(d,u)!=='-';
 const mineDist=d=>!!d&&((d._us||[]).includes(myUid)||d._u===myUid);
@@ -763,10 +767,10 @@ function rebuild(c){
   rebuild0(c);
   const hr=hd();
   if(hr){
-    if(c==='districts')S.districts=S.districts.filter(d=>accMe(d)!=='-');
+    if(c==='districts')S.districts=S.districts.filter(d=>dVis(d));
     else S[c]=S[c].filter(d=>TEAM.has(mgrOf(c,d))||(d._u===myUid&&!mgrOf(c,d)));
   }
-  else if(c==='districts'&&!isAdm()){S.districts=S.districts.filter(d=>accMe(d)!=='-')}
+  else if(c==='districts'&&!isAdm()){S.districts=S.districts.filter(d=>dVis(d))}
   if(c==='agro'&&!isAdm()&&!isAgro()){const me0=myReg&&myReg.manager;S.agro=S.agro.filter(d=>d._u===myUid||(me0&&mgrOf('agro',d)===me0))}
   if(!isAdm()||!viewAs)return;
   if(c==='districts'){const vu=uidOfMgr(viewAs);S.districts=S.districts.filter(d=>accOf(viewAs,vu,d)!=='-')}
@@ -1295,7 +1299,7 @@ async function loadFarmIdx(force){
   farmIdxBusy=true;idxTry=0;
   try{
     const jobs=[];
-    for(const [u,arr] of Object.entries(store.districts||{}))for(const d of arr)if(!d.mirror&&dScope(d,u))jobs.push([u,d]);
+    for(const [u,arr] of Object.entries(store.districts||{}))for(const d of arr)if(!d.mirror&&(dScope(d,u)||(!isAdm()&&MYFD.has(d.id))))jobs.push([u,d]);
     if(idxFull){idxFull=false;jobs.forEach(([u,d])=>{if(u===myUid)idxDirty.add(u+'|'+d.id)})}
     if(!farmIdx){const c=idxLoad();if(c&&c.length){farmIdx=c;idxPaint()}}
     /* районы, правленные в этой сессии: перечитываем их хозяйства и обновляем общий индекс */
@@ -1309,6 +1313,8 @@ async function loadFarmIdx(force){
     /* общий индекс: вся коллекция fidx одним запросом */
     let have=new Map(),ok=false;
     try{const snap=await db.collection('fidx').get();snap.docs.forEach(x=>have.set(x.id,x.data()||{}));ok=true}catch(e){}
+    if(ok&&!isAdm()&&myMgrN()){const me=myMgrN();let nu=false;have.forEach(e=>{if(!e||!e.j||e.j.indexOf(me)<0)return;try{JSON.parse(e.j).forEach(r=>{if(r&&r[13]===me&&!MYFD.has(r[8])){MYFD.add(r[8]);nu=true}})}catch(x){}});
+      if(nu)setTimeout(()=>{rebuild('districts');render();reloadIdx(800)},0)}
     if(ok&&isAdm()){let nu=false;have.forEach((e,k)=>{const p=k.lastIndexOf('_d_');const u=p>0?k.slice(0,p):'';if(u&&!FXU.has(u)&&!(store.districts||{})[u]&&u!==myUid){FXU.add(u);nu=true}});if(nu)setTimeout(ensureSubs,0)}
     if(!ok){
       /* индекс не прочитался (лимит чтений?) — не теряем кэш, помечаем неполным, повтор позже */
@@ -1324,6 +1330,9 @@ async function loadFarmIdx(force){
         missing.push([u,d]);
       }
       if(dirtyFresh)dirtyFresh.forEach(r=>res.push(r));
+      /* закрытые районы: в индексе только хозяйства, где пользователь ответственный */
+      if(!isAdm()){const dm=new Map();for(const [u,arr] of Object.entries(store.districts||{}))for(const d of arr)dm.set(u+'|'+d.id,d);const me=myMgrN();
+        for(let i=res.length-1;i>=0;i--){const r=res[i],d=dm.get(r[7]+'|'+r[8]);if(d&&accMe(d,r[7])==='-'&&r[13]!==me)res.splice(i,1)}}
       /* кабинеты, чьи районы ещё грузятся: берём их хозяйства сразу из общего индекса, чтобы галочки в журнале не ждали полной загрузки */
       const pendU=new Set();PQ.forEach(p=>{if(p.c==='districts'&&!p.ok)pendU.add(p.u)});
       /* руководство видит всё: берём весь общий индекс сразу, не дожидаясь загрузки районов каждого кабинета */
@@ -1554,7 +1563,7 @@ function farmForm(id,ext){
   if(!d)return;
   const gu=shareU(d);
   const fu=f?f._u:((d._us||[]).includes(myUid)?myUid:(gu||(d._us||[myUid])[0]));
-  if(!edOk(fu,d)){toast(fu===myUid?'Район открыт вам только для просмотра':'Район другого менеджера: только просмотр');return}
+  if(!edOk(fu,d,f)){toast(fu===myUid?'Район открыт вам только для просмотра':'Район другого менеджера: только просмотр');return}
   openForm({
     host:ext&&ext.host,
     title:f?f.name:'Новое хозяйство',
@@ -1937,7 +1946,7 @@ async function drawMap(){
   const ms=document.getElementById('mf-miss');if(ms)ms.textContent=`Без координат: ${miss.length}`;
   const ml=document.getElementById('mf-misslist');if(ml)ml.innerHTML=miss.slice(0,300).map(r=>`${esc(r[0])} — ${esc(r[2])}, ${esc(r[1])}${r[12]?', '+esc(r[12]):', село не указано'}`).join('<br>')||'—';
 }
-function mapPopup(r,xy){const d=byId(S.districts,r[8]);const can=edOk(r[7],d);
+function mapPopup(r,xy){const d=byId(S.districts,r[8]);const can=edOk(r[7],d,{manager:r[13]});
   return `<div style="font-size:13px;line-height:1.45"><b>${esc(r[0])}</b><br>${esc(r[2])}, ${esc(r[1])}${r[12]?' · '+esc(r[12]):''}<br>Этап: <b>${FSTAGE[r[4]]||'—'}</b>${r[13]?'<br>Менеджер: '+esc(r[13]):''}${r[10]?'<br><span style="color:#666">'+esc(String(r[10]).slice(0,160))+'</span>':''}
   ${xy[2]==='district'?'<br><i>Село не найдено — точка в центре района</i>':xy[2]==='manual'?'<br><i>Точка поставлена вручную</i>':''}
   <div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap"><button class="btn sm" data-act="map-card" data-arg="${r[7]}|${r[8]}|${r[9]}">Карточка</button>${can?`<button class="btn sm" data-act="map-move" data-arg="${r[8]}|${r[9]}">Переставить точку</button>`:''}</div></div>`}
@@ -1967,7 +1976,7 @@ async function moveFarm(f,fu,d,nd,v,ext){
 /* из записи журнала: открыть карточку выбранного хозяйства поверх формы и сразу поправить */
 async function farmCard(p){const k=PK[p];if(!k){toast('Сначала выберите хозяйство из списка');return}
   const d=byId(S.districts,k.did)||{id:k.did,name:(k.where||'').split(', ').pop(),_us:[k.u]};
-  if(!edOk(k.u,d)){toast('Хозяйство открыто вам только для просмотра');return}
+  if(!edOk(k.u,d,{manager:((farmIdx||[]).find(r=>r[9]===k.fid)||[])[13]})){toast('Хозяйство открыто вам только для просмотра');return}
   let sn;try{sn=await db.collection('mgr/'+k.u+'/districts/'+k.did+'/farms').doc(k.fid).get()}catch(e){toast('Не удалось открыть хозяйство');return}
   if(!sn.exists){toast('Хозяйство не найдено в охвате');return}
   const f={id:k.fid,...sn.data(),_u:k.u};
@@ -2016,7 +2025,7 @@ function vDistrict(d){
   <div class="spread"><div class="row"><input id="ff-q" type="search" placeholder="Поиск: хозяйство, село, контакт" value="${esc(ff.q)}" style="min-width:240px"><select id="ff-stage" aria-label="Этап"><option value="">Все этапы</option>${Object.entries(FSTAGE).map(([k,v])=>`<option value="${k}"${ff.stage===k?' selected':''}>${v}</option>`).join('')}</select><select id="ff-mgr" aria-label="Менеджер"><option value="">Все менеджеры</option>${mg.map(m=>`<option${ff.mgr===m?' selected':''}>${esc(m)}</option>`).join('')}</select><select id="ff-risk" aria-label="Надёжность"><option value="">Любая надёжность</option>${Object.entries(RISK).map(([k,v])=>`<option value="${k}"${ff.risk===k?' selected':''}>${v.n}</option>`).join('')}<option value="none"${ff.risk==='none'?' selected':''}>Не оценён</option></select><select id="ff-set" aria-label="Населённый пункт"><option value="">Все населённые пункты</option>${vl.map(m=>`<option${ff.set===m?' selected':''}>${esc(m)}</option>`).join('')}</select><button class="btn sm" data-act="f-reset">Сбросить</button></div><span class="muted" id="fcount"></span></div><div class="muted" style="font-size:12.5px;margin:2px 0 8px">${Object.entries(RISK).map(([k,v])=>`<span style="margin-right:14px"><span class="dot ${v.c}"></span><b>${v.n}</b> (${FARMS.filter(f=>f.risk===k).length}): ${v.d}`).join('</span>')}</span></div><div id="flist"></div>`;
 }
 /* правка прямо в строке района: кто может править хозяйство (свой кабинет, руководство, совместный доступ) */
-const fEd=f=>{const d=byId(S.districts,farmsFor);return !!f&&!(f.mirror&&!isOwner)&&edOk(f._u,d)};
+const fEd=f=>{const d=byId(S.districts,farmsFor);return !!f&&!(f.mirror&&!isOwner)&&edOk(f._u,d,f)};
 const stCls=st=>st==='client'?'good':st==='contact'?'acc':st==='refused'?'bad':'';
 const fMgrOpts=cur=>{const l=managers().slice();if(cur&&!l.includes(cur))l.unshift(cur);return [['','—']].concat(l.map(m=>[m,m]))};
 async function fPatch(f,patch){try{await db.collection('mgr/'+f._u+'/districts/'+farmsFor+'/farms').doc(f.id).update(patch);Object.assign(f,patch);idxTouch(f._u,farmsFor);reloadIdx(1500);return true}catch(e){toast('Не удалось сохранить: '+((e&&(e.code||e.message))||'ошибка'));fillFarms();return false}}
@@ -2039,6 +2048,7 @@ let fStore={};
 function rebuildFarms(id,us){
   const seen=new Set(),out=[];
   for(const u of us)for(const f of (fStore[u]||[])){if(seen.has(f.id))continue;seen.add(f.id);out.push({...f,_u:u})}
+  {const d=byId(S.districts,id);if(d&&!isAdm()&&accMe(d)==='-'){const me=myMgrN();FARMS=out.filter(f=>String(f.manager||'').trim()===me);return}}
   FARMS=out;
 }
 function openDistrict(id,q){
@@ -3486,7 +3496,7 @@ document.addEventListener('click',async e=>{
   else if(a==='new-product')productForm();
   else if(a==='edit-product')productForm(id);
   else if(a==='new-farm')farmForm();
-  else if(a==='edit-farm'){const f=FARMS.find(x=>x.id===id);if(f&&((f.mirror&&!isOwner)||!edOk(f._u,byId(S.districts,farmsFor))))toast('Хозяйство открыто вам только для просмотра');else farmForm(id)}
+  else if(a==='edit-farm'){const f=FARMS.find(x=>x.id===id);if(f&&((f.mirror&&!isOwner)||!edOk(f._u,byId(S.districts,farmsFor),f)))toast('Хозяйство открыто вам только для просмотра');else farmForm(id)}
   else if(a==='jnew-open'){const m=newClientMap().get(arg);if(m&&m.act){jf.q=m.act.client;jf.st='done';jf.mgr='';jf.type='';jf.lim=200;qsel=qOf(m.act.date);jnOpen=false;render();setTimeout(()=>{const l=$('#jlist');if(l)l.scrollIntoView({behavior:'smooth',block:'start'})},60)}}
   else if(a==='gs-open'){const [di,...nm]=String(arg).split('|');tab='reach';ls('crm_tab','reach');openDistrict(di,nm.join('|'))}
   else if(a==='open-dist'){tab='reach';ls('crm_tab','reach');openDistrict(id)}
