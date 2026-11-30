@@ -584,11 +584,12 @@ const STOCK_PUBLIC=false;/* когда раздел откроют всем: tru
 /* доступ к районам: settings/org.acc[менеджер][id района] = 'r' смотрит | 'w' правит | '-' нет; без записи — по умолчанию (своя область по «Структуре» и районы, где он указан менеджером) */
 function accDef(m,d){if(!m||!d)return '-';const H=headsMap(),R=Object.keys(H);const reg=R.find(r=>H[r]===m)||({...AREA_DEF,...(ORG().area||{})})[m]||R.find(r=>(teamList(H[r])||[]).includes(m))||'';return (reg&&d.region===reg)||parseManagers(d.managerRaw||'').includes(m)?'r':'-'}
 const accIsOwn=(uid,d,u)=>!!(uid&&d&&(u===uid||d._u===uid||(d._us||[]).includes(uid)));
-function accOf(m,uid,d,u){if(!d)return '-';const v=(((ORG().acc||{})[m])||{})[d.id];if(v==='r'||v==='w'||v==='-')return v;return accIsOwn(uid,d,u)?'own':accDef(m,d)}
+/* строго по галочкам: без отметки района нет ни просмотра, ни правки */
+function accOf(m,uid,d,u){if(!d)return '-';const v=(((ORG().acc||{})[m])||{})[d.id];return v==='r'||v==='w'?v:'-'}
 /* может ли текущий пользователь править хозяйства района в кабинете u */
 const edOk=(u,d,f)=>isAdm()||farmMine(f)||(u===myUid?!['r','-'].includes(accMe(d,u)):grantOk(u,d));
 /* кто правит район по «Доступу к районам» (свои районы + галочка «Правит») */
-const distEditors=d=>managers().filter(m=>m!=='Лейман Виктор'&&['own','w'].includes(accOf(m,uidOfMgr(m),d)));
+const distEditors=d=>managers().filter(m=>m!=='Лейман Виктор'&&accOf(m,uidOfMgr(m),d)==='w');
 const accMe=(d,u)=>isAdm()?'w':accOf(myReg&&myReg.manager,myUid,d,u);
 /* хозяйства, где пользователь указан ответственным: видит и правит их даже в закрытом районе */
 const MYFD=new Set();const myMgrN=()=>(myReg&&myReg.manager)||'';
@@ -3071,14 +3072,14 @@ function rolesPanel(){
   ${people.map(([u,n,r])=>`<tr><td style="white-space:nowrap">${esc(n)}</td><td>${r?`<select id="rg_${esc(u)}" aria-label="Менеджер в CRM">${mopts.concat(mopts.includes(r.manager)?[]:[r.manager]).map(m=>`<option${m===r.manager?' selected':''}>${esc(m)}</option>`).join('')}</select>`:'<span class="muted">—</span>'}</td>${ROLE_L.map(([k])=>cell(u,k)).join('')}<td class="r">${r?`<button class="btn sm danger" data-act="reg-del" data-id="${esc(u)}" title="Отвязать логин от менеджера" aria-label="Убрать">×</button>`:''}</td></tr>`).join('')}</tbody></table></div>
   ${(()=>{const have=new Set(REG.map(r=>r.manager));const miss=DEFAULT_MGRS.map(x=>x.n).filter(n=>!have.has(n));return miss.length?`<div class="muted" style="margin-top:6px;font-size:12.5px">Ещё не входили: ${miss.map(esc).join(', ')}</div>`:''})()}</div>`;
 }
-let accM='';
+let accM='',accArm='';
 const REG_ORD=['Акмолинская область','СКО','Костанайская область'];
 function accPanel(){
   const ms=managers().filter(m=>m!=='Лейман Виктор');if(!ms.length)return '';if(!ms.includes(accM))accM=ms[0];
   const uid=uidOfMgr(accM),G={};S.districts.forEach(d=>{const r=d.region||'Без области';(G[r]=G[r]||[]).push(d)});
   const regs=Object.keys(G).sort((a,b)=>{const ia=REG_ORD.indexOf(a),ib=REG_ORD.indexOf(b);return (ia<0?99:ia)-(ib<0?99:ib)||a.localeCompare(b,'ru')});
   const ex=((ORG().acc||{})[accM])||{},nEx=Object.keys(ex).length;
-  const cnt={own:0,w:0,r:0};S.districts.forEach(d=>{const v=accOf(accM,uid,d);if(cnt[v]!=null)cnt[v]++});
+  const cnt={w:0,r:0};S.districts.forEach(d=>{const v=accOf(accM,uid,d);if(cnt[v]!=null)cnt[v]++});
   const block=r=>{const L=G[r].slice().sort((a,b)=>String(a.name).localeCompare(String(b.name),'ru'));
     return `<div style="border:1px solid var(--line);border-radius:8px;padding:8px 10px;min-width:0">
      <div class="spread" style="gap:6px;flex-wrap:wrap;margin-bottom:4px"><b style="font-size:13.5px">${esc(r)}</b><span class="row" style="gap:4px"><span class="muted" style="font-size:11.5px">все:</span><button class="btn sm" data-act="acc-bulk" data-arg="${esc(r)}|-" title="Не видит районы области">нет</button><button class="btn sm" data-act="acc-bulk" data-arg="${esc(r)}|r">смотрит</button><button class="btn sm" data-act="acc-bulk" data-arg="${esc(r)}|w">правит</button></span></div>
@@ -3089,13 +3090,13 @@ function accPanel(){
        <span style="${bt}text-align:center"><input type="checkbox" data-acc="${esc(d.id)}" data-lv="r"${v!=='-'?' checked':''} aria-label="${esc(d.name)}: смотрит"></span>
        <span style="${bt}text-align:center"><input type="checkbox" data-acc="${esc(d.id)}" data-lv="w"${own||v==='w'?' checked':''} aria-label="${esc(d.name)}: правит"></span>`}).join('')}</div></div>`};
   return `<div class="panel"><h3>Доступ к районам</h3>
-   <p class="muted" style="margin:0 0 8px;font-size:12.5px">Выберите менеджера и отметьте, какие районы он смотрит и в каких правит хозяйства. По умолчанию менеджер правит свои районы (метка «свой» — хозяйства лежат в его кабинете) и смотрит свою область из «Структуры»; любую галочку можно снять или поставить. Правка действует сразу, новый список районов — после обновления страницы у менеджера.</p>
+   <p class="muted" style="margin:0 0 8px;font-size:12.5px">Выберите менеджера и отметьте, какие районы он смотрит и в каких правит хозяйства. Доступ строго по галочкам: без отметки район менеджеру не виден. Исключение — хозяйства, где он указан ответственным: их он видит и правит всегда. Метка «свой» — хозяйства района лежат в его кабинете, доступа она не даёт. Правка действует сразу, новый список районов — после обновления страницы у менеджера.</p>
    <div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:8px">${ms.map(m=>`<button class="btn sm${m===accM?' pri':''}" data-act="acc-m" data-arg="${esc(m)}">${esc(m)}</button>`).join('')}</div>
-   <div class="spread" style="flex-wrap:wrap;gap:6px;margin-bottom:8px;font-size:13px"><span><b>${esc(accM)}</b>: свои ${cnt.own} · правит ${cnt.w} · смотрит ${cnt.r}</span>${nEx?`<button class="btn sm" data-act="acc-reset" title="Убрать ручные настройки этого менеджера">Сбросить к умолчанию (${nEx})</button>`:''}</div>
+   <div class="spread" style="flex-wrap:wrap;gap:6px;margin-bottom:8px;font-size:13px"><span><b>${esc(accM)}</b>: правит ${cnt.w} · только смотрит ${cnt.r}</span>${nEx?`<button class="btn sm" data-act="acc-reset" title="Снять у менеджера все галочки">${accArm===accM?'Точно снять все '+nEx+'?':'Снять всё ('+nEx+')'}</button>`:''}</div>
    <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:10px">${regs.map(block).join('')}</div></div>`;
 }
 async function accSet(m,list){const o=ORG(),A={...(o.acc||{})},mm={...(A[m]||{})},uid=uidOfMgr(m);
-  list.forEach(([d,v])=>{if(!d)return;const df=accIsOwn(uid,d)?'w':accDef(m,d);if(v===df)delete mm[d.id];else mm[d.id]=v});
+  list.forEach(([d,v])=>{if(!d)return;if(v==='-')delete mm[d.id];else mm[d.id]=v});
   if(Object.keys(mm).length)A[m]=mm;else delete A[m];o.acc=A;const ok=await put('settings','org',o);render();if(ok)toast('Доступ сохранён')}
 /* структура: главы областей + кто кому подчинён (одна таблица; команды для доступа синхронизируются автоматически) */
 const orgRegion=m=>{const ar={...AREA_DEF,...(ORG().area||{})},H=headsMap(),R=Object.keys(H);return ar[m]||R.find(r=>H[r]===m)||R.find(r=>(teamList(H[r])||[]).includes(m))||teamRegionOf(m)};
@@ -3487,7 +3488,7 @@ document.addEventListener('click',async e=>{
   else if(a==='prod-sub'){cf.sub=arg;render()}
   else if(a==='acc-m'){accM=arg;render()}
   else if(a==='acc-bulk'&&isOwner){const p=arg.lastIndexOf('|'),r=arg.slice(0,p),v=arg.slice(p+1);await accSet(accM,S.districts.filter(d=>(d.region||'Без области')===r).map(d=>[d,v]))}
-  else if(a==='acc-reset'&&isOwner){const o=ORG(),A={...(o.acc||{})};delete A[accM];o.acc=A;await put('settings','org',o);render();toast('Сброшено')}
+  else if(a==='acc-reset'&&isOwner){if(accArm!==accM){accArm=accM;render();return}accArm='';const o=ORG(),A={...(o.acc||{})};delete A[accM];o.acc=A;await put('settings','org',o);render();toast('Все районы у менеджера сняты')}
   else if(a==='d-sub'){dSub=arg;try{localStorage.setItem('crm_dsub',arg)}catch(e){}render()}
   else if(a==='open-prod')openProduct(+id);
   else if(a==='prod-pdf')prodPdfPrev(+id);
