@@ -3,38 +3,83 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Тест: Особенности возделывания чечевицы</title>
+<title>Тест: Особенности возделывания чечевицы | ФМРус</title>
 <style>
-  :root { --green:#2f7d4f; --green-dark:#256340; --bg:#f4f6f3; --card:#fff; --line:#dfe5dc; --text:#1d2a20; --muted:#667568; --err:#b3261e; }
-  * { box-sizing: border-box; }
-  body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; background:var(--bg); color:var(--text); line-height:1.45; }
-  .wrap { max-width: 760px; margin: 0 auto; padding: 20px 14px 60px; }
-  h1 { font-size: 1.5rem; margin: 8px 0 4px; }
-  .sub { color: var(--muted); margin: 0 0 18px; }
-  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; margin-bottom: 14px; }
-  .card.bad { border-color: var(--err); }
-  label.name { display:block; font-weight:600; margin-bottom:6px; }
-  input[type=text] { width:100%; padding:11px 12px; font-size:1rem; border:1px solid #b9c4b8; border-radius:8px; }
-  input[type=text]:focus { outline: 2px solid var(--green); border-color: var(--green); }
-  .qn { font-weight:600; margin: 0 0 4px; }
-  .hint { font-size:.85rem; color:var(--muted); margin:0 0 8px; }
-  .opt { display:flex; gap:10px; align-items:flex-start; padding:9px 10px; border:1px solid var(--line); border-radius:8px; margin-top:7px; cursor:pointer; }
-  .opt:hover { background:#f0f5ee; }
-  .opt input { margin-top:3px; width:18px; height:18px; flex:none; accent-color: var(--green); }
+  @font-face { font-family:"TT Firs Neue"; src:url("fonts/TTFirsNeue-Regular.ttf") format("truetype"); font-weight:400; font-display:swap; }
+  @font-face { font-family:"TT Firs Neue"; src:url("fonts/TTFirsNeue-Medium.ttf") format("truetype"); font-weight:500; font-display:swap; }
+  @font-face { font-family:"TT Firs Neue"; src:url("fonts/TTFirsNeue-DemiBold.ttf") format("truetype"); font-weight:600 700; font-display:swap; }
+
+  :root {
+    --burgundy:#7C2529;      /* Pantone 1815 C */
+    --burgundy-dark:#611b1f;
+    --grey:#A7A8AA;          /* Cool Gray 6 C */
+    --grey-text:#63666A;     /* Cool Gray 10 C, только для текста */
+    --black:#262127;         /* Black 3 C */
+    --orange:#FF8F1C;        /* Pantone 1495 C, небольшие акценты */
+    --tint:rgba(124,37,41,.06);
+    --line:rgba(167,168,170,.55);
+    --err:#BF2C19;
+  }
+  * { box-sizing:border-box; }
+  html { scroll-padding-top: 84px; }
+  body { margin:0; font-family:"TT Firs Neue", "Segoe UI", Arial, sans-serif; font-weight:400; background:#fff; color:var(--black); line-height:1.45; }
+
+  header.top { position:sticky; top:0; z-index:5; background:#fff; border-bottom:1px solid var(--line); }
+  .top-in { max-width:780px; margin:0 auto; padding:10px 16px; display:flex; align-items:center; justify-content:space-between; gap:14px; }
+  .top-in img { height:34px; width:auto; display:block; }
+  .prog { font-size:.85rem; color:var(--grey-text); white-space:nowrap; font-weight:500; }
+  .bar { height:3px; background:var(--tint); }
+  .bar i { display:block; height:100%; width:0; background:var(--orange); transition:width .25s; }
+
+  .wrap { max-width:780px; margin:0 auto; padding:26px 16px 70px; }
+  h1 { font-size:1.75rem; font-weight:700; color:var(--burgundy); margin:0 0 6px; line-height:1.2; letter-spacing:-.2px; }
+  .sub { color:var(--grey-text); margin:0 0 6px; }
+  .rule { height:2px; background:var(--burgundy); width:64px; margin:14px 0 22px; border:0; }
+
+  .card { border:1px solid var(--line); border-radius:10px; padding:16px 18px; margin-bottom:14px; background:#fff; }
+  .card.bad { border-color:var(--err); box-shadow:0 0 0 1px var(--err) inset; }
+  label.name { display:block; font-weight:600; margin-bottom:8px; color:var(--burgundy); }
+  input[type=text] { width:100%; padding:12px 13px; font:inherit; font-size:1.02rem; color:var(--black); border:1px solid var(--grey); border-radius:8px; background:#fff; }
+  input[type=text]:focus { outline:2px solid var(--burgundy); border-color:var(--burgundy); }
+
+  .qhead { display:flex; gap:12px; align-items:baseline; margin:0 0 4px; }
+  .qnum { flex:none; font-weight:700; color:var(--burgundy); font-size:1.05rem; min-width:1.6em; }
+  .qt { margin:0; font-weight:600; font-size:1.02rem; }
+  .hint { font-size:.82rem; color:var(--grey-text); margin:0 0 8px 2.1em; }
+  .opts { margin-left:0; }
+  .opt { display:flex; gap:11px; align-items:flex-start; padding:10px 12px; border:1px solid var(--line); border-radius:8px; margin-top:8px; cursor:pointer; transition:background .12s,border-color .12s; }
+  .opt:hover { background:var(--tint); }
+  .opt:has(input:checked) { border-color:var(--burgundy); background:var(--tint); }
+  .opt input { margin-top:3px; width:18px; height:18px; flex:none; accent-color:var(--burgundy); }
   .opt span { flex:1; }
-  button { background:var(--green); color:#fff; border:0; padding:13px 22px; font-size:1.05rem; border-radius:10px; cursor:pointer; width:100%; }
-  button:hover { background:var(--green-dark); }
+
+  button { background:var(--burgundy); color:#fff; border:0; padding:14px 22px; font:inherit; font-weight:600; font-size:1.05rem; border-radius:10px; cursor:pointer; width:100%; letter-spacing:.2px; }
+  button:hover { background:var(--burgundy-dark); }
   button:disabled { opacity:.6; cursor:default; }
-  .msg { color:var(--err); margin: 10px 0 0; min-height: 1.3em; }
-  .result { text-align:center; padding: 28px 18px; }
-  .big { font-size: 2.6rem; font-weight:700; color: var(--green); margin: 6px 0; }
+  .msg { color:var(--err); margin:10px 0 0; min-height:1.3em; font-weight:500; }
+
+  .result { text-align:center; padding:34px 18px 30px; }
+  .result img { height:150px; width:auto; }
+  .big { font-size:3.2rem; font-weight:700; color:var(--burgundy); margin:10px 0 2px; line-height:1.1; }
+  .pc { color:var(--grey-text); font-size:1.1rem; }
+  .thanks { font-weight:600; font-size:1.15rem; margin-top:6px; }
+  footer { max-width:780px; margin:0 auto; padding:0 16px 30px; color:var(--grey); font-size:.8rem; }
   .hidden { display:none; }
 </style>
 </head>
 <body>
+<header class="top">
+  <div class="top-in">
+    <img src="img/logo-h.png" alt="ФМРус">
+    <div class="prog" id="prog"></div>
+  </div>
+  <div class="bar"><i id="barfill"></i></div>
+</header>
+
 <div class="wrap">
   <h1>Особенности возделывания чечевицы</h1>
   <p class="sub">Тест по материалам презентации. Введите ФИО и ответьте на все вопросы. Там, где указано «несколько ответов», отметьте все верные варианты.</p>
+  <hr class="rule">
 
   <div id="loading" class="card">Загрузка вопросов…</div>
 
@@ -49,11 +94,13 @@
   </form>
 
   <div id="done" class="card result hidden">
-    <div>Спасибо! Ответы приняты.</div>
+    <img src="img/logo-h.png" alt="ФМРус" style="height:44px;margin-bottom:14px">
+    <div class="thanks">Спасибо! Ответы приняты.</div>
     <div class="big" id="score"></div>
-    <div id="percent" class="sub"></div>
+    <div class="pc" id="percent"></div>
   </div>
 </div>
+<footer>АО «ФМРус» · fmrus.ru</footer>
 
 <script>
 const API = "https://teysgklvfzzfdozdtqkd.supabase.co/rest/v1/rpc/";
@@ -79,6 +126,7 @@ async function load() {
     render();
     $("loading").classList.add("hidden");
     $("form").classList.remove("hidden");
+    updateProgress();
   } catch (e) {
     $("loading").textContent = "Не удалось загрузить тест. Обновите страницу или сообщите руководителю.";
   }
@@ -89,20 +137,33 @@ function render() {
   QUESTIONS.forEach((q, i) => {
     const card = el("div", "card");
     card.id = "q" + q.id;
-    card.appendChild(el("p", "qn", (i + 1) + ". " + q.text));
+    const head = el("div", "qhead");
+    head.appendChild(el("span", "qnum", (i + 1) + "."));
+    head.appendChild(el("p", "qt", q.text));
+    card.appendChild(head);
     card.appendChild(el("p", "hint", q.multi ? "Несколько ответов" : "Один ответ"));
+    const opts = el("div", "opts");
     q.options.forEach((o, k) => {
       const lab = el("label", "opt");
       const inp = document.createElement("input");
       inp.type = q.multi ? "checkbox" : "radio";
       inp.name = "q" + q.id;
       inp.value = k;
+      inp.addEventListener("change", updateProgress);
       lab.appendChild(inp);
       lab.appendChild(el("span", null, o));
-      card.appendChild(lab);
+      opts.appendChild(lab);
     });
+    card.appendChild(opts);
     box.appendChild(card);
   });
+}
+
+function updateProgress() {
+  if (!QUESTIONS.length) return;
+  const done = QUESTIONS.filter((q) => document.querySelector('input[name="q' + q.id + '"]:checked')).length;
+  $("prog").textContent = "Отвечено " + done + " из " + QUESTIONS.length;
+  $("barfill").style.width = Math.round(100 * done / QUESTIONS.length) + "%";
 }
 
 function collect() {
