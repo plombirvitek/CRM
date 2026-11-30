@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Тест: Особенности возделывания чечевицы</title>
+<style>
+  :root { --green:#2f7d4f; --green-dark:#256340; --bg:#f4f6f3; --card:#fff; --line:#dfe5dc; --text:#1d2a20; --muted:#667568; --err:#b3261e; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; background:var(--bg); color:var(--text); line-height:1.45; }
+  .wrap { max-width: 760px; margin: 0 auto; padding: 20px 14px 60px; }
+  h1 { font-size: 1.5rem; margin: 8px 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 18px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; margin-bottom: 14px; }
+  .card.bad { border-color: var(--err); }
+  label.name { display:block; font-weight:600; margin-bottom:6px; }
+  input[type=text] { width:100%; padding:11px 12px; font-size:1rem; border:1px solid #b9c4b8; border-radius:8px; }
+  input[type=text]:focus { outline: 2px solid var(--green); border-color: var(--green); }
+  .qn { font-weight:600; margin: 0 0 4px; }
+  .hint { font-size:.85rem; color:var(--muted); margin:0 0 8px; }
+  .opt { display:flex; gap:10px; align-items:flex-start; padding:9px 10px; border:1px solid var(--line); border-radius:8px; margin-top:7px; cursor:pointer; }
+  .opt:hover { background:#f0f5ee; }
+  .opt input { margin-top:3px; width:18px; height:18px; flex:none; accent-color: var(--green); }
+  .opt span { flex:1; }
+  button { background:var(--green); color:#fff; border:0; padding:13px 22px; font-size:1.05rem; border-radius:10px; cursor:pointer; width:100%; }
+  button:hover { background:var(--green-dark); }
+  button:disabled { opacity:.6; cursor:default; }
+  .msg { color:var(--err); margin: 10px 0 0; min-height: 1.3em; }
+  .result { text-align:center; padding: 28px 18px; }
+  .big { font-size: 2.6rem; font-weight:700; color: var(--green); margin: 6px 0; }
+  .hidden { display:none; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Особенности возделывания чечевицы</h1>
+  <p class="sub">Тест по материалам презентации. Введите ФИО и ответьте на все вопросы. Там, где указано «несколько ответов», отметьте все верные варианты.</p>
+
+  <div id="loading" class="card">Загрузка вопросов…</div>
+
+  <form id="form" class="hidden" novalidate>
+    <div class="card" id="nameCard">
+      <label class="name" for="fio">ФИО</label>
+      <input type="text" id="fio" autocomplete="name" placeholder="Фамилия Имя Отчество" maxlength="150">
+    </div>
+    <div id="questions"></div>
+    <button type="submit" id="send">Отправить ответы</button>
+    <p class="msg" id="msg"></p>
+  </form>
+
+  <div id="done" class="card result hidden">
+    <div>Спасибо! Ответы приняты.</div>
+    <div class="big" id="score"></div>
+    <div id="percent" class="sub"></div>
+  </div>
+</div>
+
+<script>
+const API = "https://teysgklvfzzfdozdtqkd.supabase.co/rest/v1/rpc/";
+const KEY = "sb_publishable_Urb9ajGZ_a-G-uCnXAPLqw_6xNe6_jC";
+const H = { "apikey": KEY, "Authorization": "Bearer " + KEY, "Content-Type": "application/json" };
+
+const $ = (id) => document.getElementById(id);
+let QUESTIONS = [];
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = text;
+  return e;
+}
+
+async function load() {
+  try {
+    const r = await fetch(API + "quiz_get", { method: "POST", headers: H, body: "{}" });
+    if (!r.ok) throw new Error(r.status);
+    QUESTIONS = await r.json();
+    if (!QUESTIONS.length) throw new Error("empty");
+    render();
+    $("loading").classList.add("hidden");
+    $("form").classList.remove("hidden");
+  } catch (e) {
+    $("loading").textContent = "Не удалось загрузить тест. Обновите страницу или сообщите руководителю.";
+  }
+}
+
+function render() {
+  const box = $("questions");
+  QUESTIONS.forEach((q, i) => {
+    const card = el("div", "card");
+    card.id = "q" + q.id;
+    card.appendChild(el("p", "qn", (i + 1) + ". " + q.text));
+    card.appendChild(el("p", "hint", q.multi ? "Несколько ответов" : "Один ответ"));
+    q.options.forEach((o, k) => {
+      const lab = el("label", "opt");
+      const inp = document.createElement("input");
+      inp.type = q.multi ? "checkbox" : "radio";
+      inp.name = "q" + q.id;
+      inp.value = k;
+      lab.appendChild(inp);
+      lab.appendChild(el("span", null, o));
+      card.appendChild(lab);
+    });
+    box.appendChild(card);
+  });
+}
+
+function collect() {
+  const answers = {};
+  let firstMissing = null;
+  QUESTIONS.forEach((q) => {
+    const sel = [...document.querySelectorAll('input[name="q' + q.id + '"]:checked')].map((x) => Number(x.value));
+    answers[q.id] = sel;
+    const card = $("q" + q.id);
+    if (!sel.length) { card.classList.add("bad"); if (!firstMissing) firstMissing = card; }
+    else card.classList.remove("bad");
+  });
+  return { answers, firstMissing };
+}
+
+$("form").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const msg = $("msg");
+  msg.textContent = "";
+  const name = $("fio").value.trim();
+  if (name.length < 3 || name.split(/\s+/).length < 2) {
+    $("nameCard").classList.add("bad");
+    msg.textContent = "Введите ФИО полностью (минимум фамилию и имя).";
+    $("nameCard").scrollIntoView({ behavior: "smooth", block: "center" });
+    return;
+  }
+  $("nameCard").classList.remove("bad");
+  const { answers, firstMissing } = collect();
+  if (firstMissing) {
+    msg.textContent = "Ответьте на все вопросы. Незаполненные выделены красным.";
+    firstMissing.scrollIntoView({ behavior: "smooth", block: "center" });
+    return;
+  }
+  const btn = $("send");
+  btn.disabled = true;
+  btn.textContent = "Отправка…";
+  try {
+    const r = await fetch(API + "quiz_submit", {
+      method: "POST", headers: H,
+      body: JSON.stringify({ p_name: name, p_answers: answers })
+    });
+    if (!r.ok) throw new Error(r.status);
+    const res = await r.json();
+    $("form").classList.add("hidden");
+    $("score").textContent = res.score + " из " + res.total;
+    $("percent").textContent = "Правильных ответов: " + res.percent + "%";
+    $("done").classList.remove("hidden");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  } catch (e) {
+    btn.disabled = false;
+    btn.textContent = "Отправить ответы";
+    msg.textContent = "Не удалось отправить ответы. Проверьте интернет и нажмите кнопку ещё раз.";
+  }
+});
+
+load();
+</script>
+</body>
+</html>
