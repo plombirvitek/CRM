@@ -1326,13 +1326,15 @@ async function loadFarmIdx(force){
       if(dirtyFresh)dirtyFresh.forEach(r=>res.push(r));
       /* кабинеты, чьи районы ещё грузятся: берём их хозяйства сразу из общего индекса, чтобы галочки в журнале не ждали полной загрузки */
       const pendU=new Set();PQ.forEach(p=>{if(p.c==='districts'&&!p.ok)pendU.add(p.u)});
-      if(pendU.size){const seen=new Set(jobs.map(([u,d])=>fkey(u,d.id)));
+      /* руководство видит всё: берём весь общий индекс сразу, не дожидаясь загрузки районов каждого кабинета */
+      let extra=0;
+      if(pendU.size||isAdm()){const seen=new Set(jobs.map(([u,d])=>fkey(u,d.id)));
         have.forEach((e,k)=>{if(seen.has(k)||!e||!e.j)return;let rows;try{rows=JSON.parse(e.j)}catch(x){return}
-          rows.forEach(r=>{const u=r&&r[7];if(!pendU.has(u))return;if(isOwner||(hd()?r[2]===hd():(myArea()?(r[2]===myArea()||u===myUid):true)))res.push(r)})})}
+          rows.forEach(r=>{const u=r&&r[7];if(!u)return;if(isAdm()){res.push(r);extra++;return}if(!pendU.has(u))return;if(accMe({id:r[8],region:r[2]},u)!=='-'){res.push(r);extra++}})})}
       let fail=0;
       if(missing.length)await pool(missing,async([u,d])=>{try{(await idxScan(u,d)).forEach(r=>res.push(r))}catch(e){fail++;idxDirty.add(u+'|'+d.id)}},3);
       farmIdx=res.sort((a,b)=>a[0]<b[0]?-1:1);idxReady=true;idxSig=jobSig();
-      if(!idxDirty.size&&!pendU.size)idxSave();
+      if(!idxDirty.size&&!pendU.size&&!extra)idxSave();
       if(fail)idxRetry();
     }
     idxPaint();
