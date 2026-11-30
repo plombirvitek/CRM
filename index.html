@@ -983,7 +983,7 @@ const farmWhere=f=>(f[2]||'—')+', '+(f[1]||'—');
 const farmLbl=f=>'«'+f[0]+'» ('+farmWhere(f)+')';
 const ambMap=new Map();
 function findFarm(a){
-  if(!a||!a.client||!farmIdx||a.nofarm)return null;
+  if(!a||!a.client||!farmIdx||(a.nofarm&&!a.fid))return null;
   const ck=(a.client||'')+'|'+(a.contact||'')+'|'+(a.manager||'')+'|'+(a.fid||'');
   if(fCache.has(ck))return fCache.get(ck);
   const r=findFarm0(a);fCache.set(ck,r);return r;
@@ -1314,10 +1314,15 @@ async function loadFarmIdx(force){
         missing.push([u,d]);
       }
       if(dirtyFresh)dirtyFresh.forEach(r=>res.push(r));
+      /* кабинеты, чьи районы ещё грузятся: берём их хозяйства сразу из общего индекса, чтобы галочки в журнале не ждали полной загрузки */
+      const pendU=new Set();PQ.forEach(p=>{if(p.c==='districts'&&!p.ok)pendU.add(p.u)});
+      if(pendU.size){const seen=new Set(jobs.map(([u,d])=>fkey(u,d.id)));
+        have.forEach((e,k)=>{if(seen.has(k)||!e||!e.j)return;let rows;try{rows=JSON.parse(e.j)}catch(x){return}
+          rows.forEach(r=>{const u=r&&r[7];if(!pendU.has(u))return;if(isOwner||(hd()?r[2]===hd():(myArea()?(r[2]===myArea()||u===myUid):true)))res.push(r)})})}
       let fail=0;
       if(missing.length)await pool(missing,async([u,d])=>{try{(await idxScan(u,d)).forEach(r=>res.push(r))}catch(e){fail++;idxDirty.add(u+'|'+d.id)}},3);
       farmIdx=res.sort((a,b)=>a[0]<b[0]?-1:1);idxReady=true;idxSig=jobSig();
-      if(!idxDirty.size)idxSave();
+      if(!idxDirty.size&&!pendU.size)idxSave();
       if(fail)idxRetry();
     }
     idxPaint();
@@ -1840,7 +1845,7 @@ function pkInit(v){if(!v||!v.client||!farmIdx)return null;let ff=v.fid?farmIdx.f
   if(!ff){const r=findFarm(v);if(Array.isArray(r)&&r.length&&typeof r[0]==='string')ff=r;else if(Array.isArray(r)&&r.length===1&&Array.isArray(r[0]))ff=r[0]}
   return ff?{fid:ff[9],u:ff[7],did:ff[8],name:String(v.client).trim()===ff[0]?ff[0]:String(v.client).trim(),where:farmWhere(ff)}:null}
 function pkChoose(p,f){pkSet(p,{fid:f[9],u:f[7],did:f[8],name:f[0],where:farmWhere(f)})}
-const pkFields=(p,name)=>{const n=((pkEl(p,'client')||{}).value||name||'').trim();return PK[p]&&PK[p].name===n?(PK[p].none?{nofarm:true}:{fid:PK[p].fid,fu:PK[p].u,fdist:PK[p].did}):{}};
+const pkFields=(p,name)=>{const n=((pkEl(p,'client')||{}).value||name||'').trim();return PK[p]&&PK[p].name===n?(PK[p].none?{nofarm:true,fid:'',fu:'',fdist:''}:{fid:PK[p].fid,fu:PK[p].u,fdist:PK[p].did,nofarm:false}):{}};
 
 /* ===== Карта хозяйств (бета: видна только владельцу CRM, пока не опубликована для всех) ===== */
 const MAPB=()=>ROLE('map').includes(myUid);
