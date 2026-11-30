@@ -176,6 +176,8 @@ td{padding:9px 12px;border-bottom:1px solid var(--line);vertical-align:top}
 .qdoc table{min-width:0}.qdoc th,.qdoc td{text-transform:none;letter-spacing:0;color:#000;border-bottom:0;padding:0;font-size:inherit;white-space:normal;font-weight:inherit;vertical-align:top}.qdoc th{font-weight:700;text-align:center;vertical-align:middle}.qdoc li{margin:0}
 .qrow input,.qrow select{padding:6px 6px}@media (max-width:700px){.qrow{grid-template-columns:1fr 1fr 1fr 24px!important}.qrow>:nth-child(1){grid-column:1/-1}.qrow>:nth-child(4){grid-column:1/3}}
 tr:last-child td{border-bottom:0}
+.dtab td{padding:4px 8px;vertical-align:middle}.dtab th{padding:6px 8px;font-size:10.5px;white-space:normal;text-align:center;vertical-align:bottom}.dtab select{padding:3px 6px;font-size:13px;width:100%;min-width:150px}
+.dgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(310px,1fr));gap:12px}.dgrid>.panel{margin:0}.dgrid>.panel>p{font-size:13px}.dgrid .wide{grid-column:1/-1}
 tr.click{cursor:pointer}
 tr.click:hover td{background:var(--surface2)}
 td.r,th.r{text-align:right}
@@ -1129,9 +1131,9 @@ function stageScan(){
 }
 function stagePanel(){
   if(!isTop())return '';
-  const h='<div class="panel" style="grid-column:1/-1"><h3>Этапы охвата по журналу</h3>';
+  const h='<div class="panel'+(stPlan&&stPlan.length?' wide':'')+'"><h3>Этапы охвата по журналу</h3>';
   if(!farmIdx||!farmIdx.length)return h+'<p class="muted">Индекс охвата ещё загружается…</p></div>';
-  if(!stPlan)return h+'<p style="margin:0 0 10px">Проверка: у хозяйств, по которым в журнале есть выполненные записи, этап поднимается до «Был контакт», «Клиент» (если заполнена оплата или договор) или «Отказ». Хозяйства без записей в журнале остаются как есть.</p><button class="btn" data-act="stage-scan">Проверить</button></div>';
+  if(!stPlan)return h+'<p style="margin:0 0 10px">Поднимает этап хозяйства по выполненным записям журнала: «Был контакт», «Клиент» или «Отказ». Только повышает.</p><button class="btn sm" data-act="stage-scan">Проверить</button></div>';
   if(!stPlan.length)return h+'<p class="muted" style="margin:0 0 10px">Все этапы соответствуют журналу: поднимать нечего.</p><button class="btn sm" data-act="stage-scan">Проверить ещё раз</button></div>';
   const rows=stPlan.slice(0,300).map(it=>`<tr><td><b>${esc(it.f[0])}</b></td><td>${esc(farmWhere(it.f))}</td><td>${esc(FSTAGE[it.cur])} → <b>${esc(FSTAGE[it.st])}</b></td><td class="num">${fdate(it.a.date)}</td><td>${esc(it.a.manager||'')}</td><td class="clip">${esc((it.a.result||it.a.plan||'').slice(0,90))}</td></tr>`).join('');
   return h+`<p style="margin:0 0 10px">Поднять этап у ${stPlan.length} хозяйств. Этап только повышается: «Клиент» и «Отказ» из таблиц не понижаются.</p>
@@ -1785,10 +1787,10 @@ function dupDelList(){
   return out;
 }
 function dupPanel(){
-  if(!farmIdx||!farmIdx.length)return '<div class="panel" style="grid-column:1/-1"><h3>Дубликаты хозяйств</h3><p class="muted">Индекс охвата ещё загружается…</p></div>';
+  if(!farmIdx||!farmIdx.length)return '<div class="panel"><h3>Дубликаты хозяйств</h3><p class="muted">Индекс охвата ещё загружается…</p></div>';
   const nzC=s=>String(s||'').toLowerCase().replace(/\s+/g,' ').trim();
   const g=dupGroups().filter(arr=>{const c0=nzC(arr[0][10]);return arr.every(f=>nzC(f[10])===c0)});
-  if(!g.length)return '<div class="panel" style="grid-column:1/-1"><h3>Дубликаты хозяйств</h3><p class="muted">Двойников с совпадающими контактами не найдено ('+farmIdx.length+' хозяйств в индексе). Одинаковые названия с разными контактами считаются разными хозяйствами и здесь не показываются.</p></div>';
+  if(!g.length)return '<div class="panel"><h3>Дубликаты хозяйств</h3><p class="muted" style="margin:0">Двойников не найдено (проверено '+fmt(farmIdx.length)+' хозяйств). Одинаковые названия с разными контактами — разные хозяйства.</p></div>';
   const rsk=f=>f[3]&&RISK[f[3]]?RISK[f[3]].n:'—';
   const keyOf=f=>[f[3],f[4],(f[10]||'').trim(),(f[11]||'')].join('§');
   const body=g.map(arr=>{
@@ -2580,9 +2582,9 @@ function gramPanel(){
   if(!isOwner)return '';
   const it=GP.items;
   const ex=it?it.slice(0,60).map(x=>`<div style="padding:5px 0;border-bottom:1px solid var(--line)"><div class="muted" style="font-size:11px">${esc(x.kind)}${x.name?' · '+esc(x.name):''}</div><div style="color:var(--bad);text-decoration:line-through;font-size:13px">${esc(x.old)}</div><div style="color:var(--good);font-size:13px">${esc(x.nw)}</div></div>`).join(''):'';
-  return `<div class="panel" style="grid-column:1/-1"><h3>Проверка орфографии</h3>
-  <p style="margin:0 0 10px">Исправляет опечатки и расстановку пробелов и заглавных букв в записях журнала (план, результат, оплата, заметка) и в карточках охвата (доп. информация, последний контакт, статус, площади). Названия хозяйств, фамилии и контакты не меняются. Сначала показывается список «было → стало», записывается только после подтверждения.</p>
-  <div class="row" style="margin-bottom:8px"><button class="btn" data-act="g-scan"${GP.busy?' disabled':''}>Проверить</button>${it&&it.length?`<button class="btn pri" data-act="g-apply"${GP.busy?' disabled':''}>Исправить ${it.length} полей</button>`:''}</div>
+  return `<div class="panel${it&&it.length?' wide':''}"><h3>Проверка орфографии</h3>
+  <p style="margin:0 0 10px">Опечатки, пробелы и заглавные буквы в журнале и карточках охвата. Названия, фамилии и контакты не трогает. Сначала покажет «было → стало».</p>
+  <div class="row" style="margin-bottom:8px"><button class="btn sm" data-act="g-scan"${GP.busy?' disabled':''}>Проверить</button>${it&&it.length?`<button class="btn pri" data-act="g-apply"${GP.busy?' disabled':''}>Исправить ${it.length} полей</button>`:''}</div>
   <div class="muted">${esc(GP.msg||(it?(it.length?'Найдено исправлений: '+it.length+' (показаны первые 60).':'Ошибок не найдено.'):''))}</div>${ex}</div>`;
 }
 
@@ -3016,27 +3018,32 @@ async function backupDownload(){
   render();
 }
 function bkPanel(){
-  return `<div class="panel" style="grid-column:1/-1"><h3>Резервная копия</h3>
-    <p style="margin:0 0 10px">Копия всей базы делается <b>автоматически каждую ночь в 23:17</b> в папку «${BK_FOLDER}» на вашем Google Диске (хранятся 30 последних). Если копия или другая автоматизация не сработает — придёт письмо на v.leiman@fmrus.kz.</p>
-    <div class="row" style="margin-bottom:6px"><a class="btn" href="https://drive.google.com/drive/folders/1tyqcdoZwGnUnxOsSGVT0gCCJYOxABdMN" target="_blank" rel="noopener">Открыть папку с копиями</a><button class="btn" data-act="bk-dl"${bk.busy?' disabled':''}>Скачать Excel сейчас</button></div>
+  return `<div class="panel"><h3>Резервная копия</h3>
+    <p style="margin:0 0 10px">Автоматически каждую ночь в 23:17 на Google Диск, хранятся 30 последних. При сбое придёт письмо на v.leiman@fmrus.kz.</p>
+    <div class="row" style="margin-bottom:6px"><a class="btn sm" href="https://drive.google.com/drive/folders/1tyqcdoZwGnUnxOsSGVT0gCCJYOxABdMN" target="_blank" rel="noopener">Папка с копиями</a><button class="btn sm" data-act="bk-dl"${bk.busy?' disabled':''}>Скачать Excel сейчас</button></div>
     ${bk.msg?`<div class="muted" style="font-size:13px">${esc(bk.msg)}</div>`:''}</div>`;
 }
 let pnamesP=null;
 function loadPNames(){if(pnamesP)return pnamesP;pnamesP=(async()=>{try{const u=await window.claude.use('user');const a=await u.allProfiles();a.forEach(x=>PNAMES[x.old_uid]=x.name);if(tab==='data'||tab==='agro')render()}catch(e){}})();return pnamesP}
+const ROLE_SH={agro:'Агроном',acct:'Бухгалтер',inCall:'Звонок клиента',qApprove:'Согласует КП',qNag:'Уведомл. о КП',map:'Карта',scheme:'Схема защиты',gps:'GPS'};
 function rolesPanel(){
-  const people=Object.entries(PNAMES).filter(([u])=>u!=='u_HVD1Vkua53123LHSUSDeIg').sort((a,b)=>a[1].localeCompare(b[1],'ru'));
-  if(!people.length)return '<div class="panel" style="grid-column:1/-1"><h3>Роли и доступы</h3><p class="muted">Загрузка списка пользователей…</p></div>';
+  const ids=new Set(Object.keys(PNAMES).concat(REG.map(r=>r.id)));
+  const nm=u=>PNAMES[u]||names[u]||(u==='u_HVD1Vkua53123LHSUSDeIg'?'Лейман (тест)':'ID …'+u.slice(-6));
+  const people=[...ids].map(u=>[u,nm(u),REG.find(r=>r.id===u)]).sort((a,b)=>a[1].localeCompare(b[1],'ru'));
+  if(!people.length)return '<div class="panel"><h3>Сотрудники и роли</h3><p class="muted">Загрузка списка пользователей…</p></div>';
+  const mopts=[...new Set(managers().concat(DIRS()))];
   const cell=(u,k)=>`<td style="text-align:center"><input type="checkbox" data-role="${k}" data-u="${esc(u)}"${ROLE(k).includes(u)?' checked':''} aria-label="${esc(k)}"></td>`;
-  return `<div class="panel" style="grid-column:1/-1"><h3>Роли и доступы</h3><p class="muted" style="margin:0 0 10px;font-size:13px">Отметьте, у кого какая роль. Изменения сохраняются сразу и действуют после обновления страницы у пользователя. Руководство (полный доступ) задаётся в Supabase.</p>
-  <div class="tbl"><table><thead><tr><th>Пользователь</th>${ROLE_L.map(([k,l])=>`<th style="font-size:11px;text-align:center;max-width:110px;white-space:normal">${esc(l)}</th>`).join('')}</tr></thead><tbody>
-  ${people.map(([u,n])=>`<tr><td>${esc(n)}</td>${ROLE_L.map(([k])=>cell(u,k)).join('')}</tr>`).join('')}</tbody></table></div></div>`;
+  return `<div class="panel"><h3>Сотрудники и роли</h3><p class="muted" style="margin:0 0 8px;font-size:12.5px">Всё сохраняется сразу, у сотрудника действует после обновления страницы. Наведите на заголовок роли — будет полное описание. Новые логины создаёт Claude по вашей просьбе.</p>
+  <div class="tbl"><table class="dtab"><thead><tr><th style="text-align:left">Сотрудник</th><th style="text-align:left">Менеджер в CRM</th>${ROLE_L.map(([k,l])=>`<th title="${esc(l)}">${esc(ROLE_SH[k]||l)}</th>`).join('')}<th></th></tr></thead><tbody>
+  ${people.map(([u,n,r])=>`<tr><td style="white-space:nowrap">${esc(n)}</td><td>${r?`<select id="rg_${esc(u)}" aria-label="Менеджер в CRM">${mopts.concat(mopts.includes(r.manager)?[]:[r.manager]).map(m=>`<option${m===r.manager?' selected':''}>${esc(m)}</option>`).join('')}</select>`:'<span class="muted">—</span>'}</td>${ROLE_L.map(([k])=>cell(u,k)).join('')}<td class="r">${r?`<button class="btn sm danger" data-act="reg-del" data-id="${esc(u)}" title="Отвязать логин от менеджера" aria-label="Убрать">×</button>`:''}</td></tr>`).join('')}</tbody></table></div>
+  ${(()=>{const have=new Set(REG.map(r=>r.manager));const miss=DEFAULT_MGRS.map(x=>x.n).filter(n=>!have.has(n));return miss.length?`<div class="muted" style="margin-top:6px;font-size:12.5px">Ещё не входили: ${miss.map(esc).join(', ')}</div>`:''})()}</div>`;
 }
 /* структура: главы областей + кто кому подчинён (одна таблица; команды для доступа синхронизируются автоматически) */
-const orgRegion=m=>{const ar=ORG().area||{},H=headsMap();return ar[m]||Object.keys(H).find(r=>H[r]===m)||teamRegionOf(m)};
+const orgRegion=m=>{const ar={...AREA_DEF,...(ORG().area||{})},H=headsMap(),R=Object.keys(H);return ar[m]||R.find(r=>H[r]===m)||R.find(r=>(teamList(H[r])||[]).includes(m))||teamRegionOf(m)};
 function orgBlock(){
   const H=headsMap(),regs=Object.keys(H),heads=new Set(Object.values(H)),mg=managers().filter(m=>!heads.has(m)&&m!=='Лейман Виктор');
   const regSel=(attr,cur)=>`<select ${attr} style="padding:4px 6px;font-size:13px;width:100%;min-width:0"><option value="">— не указано —</option>${regs.map(r=>`<option value="${esc(r)}"${r===cur?' selected':''}>${esc(r)} · ${esc(String(H[r]||'').split(' ')[0])}</option>`).join('')}</select>`;
-  return `<h3 style="margin-top:14px">Структура: главы областей и команды</h3>
+  return `<h3>Структура: главы областей и команды</h3>
   <p class="muted" style="margin:0 0 8px;font-size:12.5px">Глава видит и редактирует хозяйства своей области, а также журнал, сделки и план своих менеджеров. Менеджер видит только своё.</p>
   <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:6px 14px;margin-bottom:10px">${regs.map(r=>`<label style="display:grid;grid-template-columns:150px minmax(0,1fr);gap:8px;align-items:center"><b style="font-size:13px">${esc(r)}</b><select data-orgh="${esc(r)}" style="padding:4px 6px;font-size:13px;width:100%;min-width:0">${managers().map(m=>`<option${m===H[r]?' selected':''}>${esc(m)}</option>`).join('')}</select></label>`).join('')}</div>
   <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:6px 14px">${mg.map(m=>`<label style="display:grid;grid-template-columns:150px minmax(0,1fr);gap:8px;align-items:center;border-top:1px solid var(--line);padding-top:6px"><span style="font-size:13px">${esc(m)}</span>${regSel(`data-orga="${esc(m)}"`,orgRegion(m))}</label>`).join('')}</div>`;
@@ -3060,24 +3067,21 @@ async function roleToggle(k,u,on){
   for(const [kk] of ROLE_L)if(!r[kk])r[kk]=ROLE(kk).slice();
   const ok=await put('settings','org',{...noId(o),roles:r});toast(ok?'Сохранено':'Не удалось сохранить');
 }
+let dSub=(()=>{try{return localStorage.getItem('crm_dsub')||'people'}catch(e){return 'people'}})();
 function vData(){
   loadPNames();
-  const N=norms(),canMcp=!!mcp;
+  const N=norms();
   if(!farmIdx&&db)loadFarmIdx().then(()=>{if(tab==='data')render()});
   const dsc=dupScan(),dn=dsc.blank.length+dsc.dups.length;
-  return `<div class="grid cols2">${rolesPanel()}${gramPanel()}${stagePanel()}${dupPanel()}${dn?`<div class="panel" style="grid-column:1/-1"><h3>Дубли в журнале</h3><p style="margin:0 0 10px">Найдено: дублей ${dsc.dups.length} (из них от первой версии загрузки: ${dsc.legacy}), пустых строк (одна дата без клиента и плана) ${dsc.blank.length}. Остаётся запись с более полными данными. Записи, созданные в CRM, не удаляются, если у них есть дубль из таблицы.</p><button class="btn pri" data-act="dup-clean">Удалить ${dn}</button></div>`:''}${bkPanel()}
-    <div class="panel"><h3>Нормы KPI на квартал</h3>
-      <form class="f" id="kpiForm"><label class="fld"><span>Выездов на менеджера</span><input id="n_visit" type="number" min="1" value="${N.visit}"></label><label class="fld"><span>Прочих контактов на менеджера</span><input id="n_other" type="number" min="1" value="${N.other}"></label><div class="actions"><span></span><button class="btn pri" type="submit">Сохранить нормы</button></div></form>
-      <h3 style="margin-top:18px">В базе</h3>
-      <div class="num" style="line-height:1.9">Взаимодействий: ${fmt(S.activities.length)}<br>Выездов агронома: ${fmt(S.agro.length)}<br>Районов: ${fmt(S.districts.length)}<br>Хозяйств: ${fmt(S.districts.reduce((s,d)=>s+(d.farmCount||0),0))}<br>Сделок: ${fmt(S.deals.length)} · Задач: ${fmt(S.tasks.length)}</div>
-    </div>
-    <div class="panel" style="grid-column:1/-1"><h3>Менеджеры и доступ</h3>
-      <p style="margin:0 0 10px">Логин сотрудника и за каким менеджером в CRM он закреплён. Новые логины создаёт Claude по вашей просьбе.</p>
-      ${REG.length?`<div class="tbl"><table><thead><tr><th>Логин</th><th>Менеджер в CRM</th><th></th></tr></thead><tbody>${REG.slice().sort((x,y)=>(x.manager||'').localeCompare(y.manager||'','ru')).map(r=>`<tr><td>${esc(names[r.id]||('ID …'+r.id.slice(-6)))}</td><td><select id="rg_${esc(r.id)}">${[...new Set(managers().concat(DIRS()))].map(m=>`<option${m===r.manager?' selected':''}>${esc(m)}</option>`).join('')}</select></td><td class="r"><button class="btn sm danger" data-act="reg-del" data-id="${esc(r.id)}">Убрать</button></td></tr>`).join('')}</tbody></table></div>`:'<div class="muted">Пока никто не входил.</div>'}
-      ${orgBlock()}
-      ${(()=>{const have=new Set(REG.map(r=>r.manager));const miss=DEFAULT_MGRS.map(x=>x.n).filter(n=>!have.has(n));return miss.length?`<div class="muted" style="margin-top:8px;font-size:12.5px">Ещё не входили: ${miss.map(esc).join(', ')}</div>`:''})()}
-    </div>
-`;
+  const nav=`<div class="row" role="group" aria-label="Раздел" style="margin-bottom:12px"><button class="btn sm${dSub==='people'?' pri':''}" data-act="d-sub" data-arg="people">Сотрудники и структура</button><button class="btn sm${dSub==='svc'?' pri':''}" data-act="d-sub" data-arg="svc">Сервис и настройки${dn?' · '+dn:''}</button></div>`;
+  if(dSub!=='svc')return nav+`<div style="display:grid;gap:12px">${rolesPanel()}<div class="panel">${orgBlock()}</div></div>`;
+  const st=[['Взаимодействий',S.activities.length],['Выездов агронома',S.agro.length],['Районов',S.districts.length],['Хозяйств',S.districts.reduce((s,d)=>s+(d.farmCount||0),0)],['Сделок',S.deals.length],['Задач',S.tasks.length]];
+  return nav+`<div class="dgrid">
+    <div class="panel"><h3>В базе</h3><div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px">${st.map(([k,v])=>`<div><div class="num" style="font-size:18px;font-weight:700">${fmt(v)}</div><div class="muted" style="font-size:11.5px">${k}</div></div>`).join('')}</div></div>
+    <div class="panel"><h3>Нормы KPI на квартал</h3><form id="kpiForm" style="display:grid;grid-template-columns:1fr 1fr auto;gap:8px;align-items:end"><label class="fld"><span>Выездов</span><input id="n_visit" type="number" min="1" value="${N.visit}"></label><label class="fld"><span>Прочих контактов</span><input id="n_other" type="number" min="1" value="${N.other}"></label><button class="btn pri" type="submit">Сохранить</button></form><p class="muted" style="margin:6px 0 0;font-size:12px">На одного менеджера за квартал.</p></div>
+    ${bkPanel()}${gramPanel()}${stagePanel()}${dupPanel()}
+    ${dn?`<div class="panel wide"><h3>Дубли в журнале</h3><p style="margin:0 0 10px">Найдено: дублей ${dsc.dups.length} (из них от первой версии загрузки: ${dsc.legacy}), пустых строк ${dsc.blank.length}. Остаётся запись с более полными данными.</p><button class="btn pri" data-act="dup-clean">Удалить ${dn}</button></div>`:''}
+  </div>`;
 }
 
 let whoShown=false;
@@ -3422,6 +3426,7 @@ document.addEventListener('click',async e=>{
   else if(a==='reg-del'){try{await db.collection('reg').doc(id).delete()}catch(err){toast('Не удалось убрать')}}
   else if(a==='migrate'||a==='migrate-del')runMigrate(a==='migrate-del');
   else if(a==='prod-sub'){cf.sub=arg;render()}
+  else if(a==='d-sub'){dSub=arg;try{localStorage.setItem('crm_dsub',arg)}catch(e){}render()}
   else if(a==='open-prod')openProduct(+id);
   else if(a==='prod-pdf')prodPdfPrev(+id);
   else if(a==='prod-pdf-dl')prodPdf(+id);
