@@ -583,7 +583,10 @@ const STOCK_PUBLIC=false;/* когда раздел откроют всем: tru
 /* обычный менеджер с закреплённой областью видит все районы этой области (только чтение) */
 /* доступ к районам: settings/org.acc[менеджер][id района] = 'r' смотрит | 'w' правит | '-' нет; без записи — по умолчанию (своя область по «Структуре» и районы, где он указан менеджером) */
 function accDef(m,d){if(!m||!d)return '-';const H=headsMap(),R=Object.keys(H);const reg=R.find(r=>H[r]===m)||({...AREA_DEF,...(ORG().area||{})})[m]||R.find(r=>(teamList(H[r])||[]).includes(m))||'';return (reg&&d.region===reg)||parseManagers(d.managerRaw||'').includes(m)?'r':'-'}
-function accOf(m,uid,d,u){if(!d)return '-';if(uid&&(u===uid||d._u===uid||(d._us||[]).includes(uid)))return 'own';const v=(((ORG().acc||{})[m])||{})[d.id];return v==='r'||v==='w'||v==='-'?v:accDef(m,d)}
+const accIsOwn=(uid,d,u)=>!!(uid&&d&&(u===uid||d._u===uid||(d._us||[]).includes(uid)));
+function accOf(m,uid,d,u){if(!d)return '-';const v=(((ORG().acc||{})[m])||{})[d.id];if(v==='r'||v==='w'||v==='-')return v;return accIsOwn(uid,d,u)?'own':accDef(m,d)}
+/* может ли текущий пользователь править хозяйства района в кабинете u */
+const edOk=(u,d)=>isAdm()||(u===myUid?!['r','-'].includes(accMe(d,u)):grantOk(u,d));
 const accMe=(d,u)=>isAdm()?'w':accOf(myReg&&myReg.manager,myUid,d,u);
 const myArea=()=>{if(isTop()||hd()||!myReg)return '';const m=myReg.manager,ar={...AREA_DEF,...(ORG().area||{})};if(ar[m])return ar[m];const H=headsMap();return Object.keys(H).find(r=>(teamList(H[r])||[]).includes(m))||''};
 const dScope=(d,u)=>isAdm()||accMe(d,u)!=='-';
@@ -1549,7 +1552,7 @@ function farmForm(id,ext){
   if(!d)return;
   const gu=shareU(d);
   const fu=f?f._u:((d._us||[]).includes(myUid)?myUid:(gu||(d._us||[myUid])[0]));
-  if(fu!==myUid&&!isAdm()&&!grantOk(fu,d)){toast('Район другого менеджера: только просмотр');return}
+  if(!edOk(fu,d)){toast(fu===myUid?'Район открыт вам только для просмотра':'Район другого менеджера: только просмотр');return}
   openForm({
     host:ext&&ext.host,
     title:f?f.name:'Новое хозяйство',
@@ -1928,7 +1931,7 @@ async function drawMap(){
   const ms=document.getElementById('mf-miss');if(ms)ms.textContent=`Без координат: ${miss.length}`;
   const ml=document.getElementById('mf-misslist');if(ml)ml.innerHTML=miss.slice(0,300).map(r=>`${esc(r[0])} — ${esc(r[2])}, ${esc(r[1])}${r[12]?', '+esc(r[12]):', село не указано'}`).join('<br>')||'—';
 }
-function mapPopup(r,xy){const d=byId(S.districts,r[8]);const can=r[7]===myUid||isAdm()||grantOk(r[7],d);
+function mapPopup(r,xy){const d=byId(S.districts,r[8]);const can=edOk(r[7],d);
   return `<div style="font-size:13px;line-height:1.45"><b>${esc(r[0])}</b><br>${esc(r[2])}, ${esc(r[1])}${r[12]?' · '+esc(r[12]):''}<br>Этап: <b>${FSTAGE[r[4]]||'—'}</b>${r[13]?'<br>Менеджер: '+esc(r[13]):''}${r[10]?'<br><span style="color:#666">'+esc(String(r[10]).slice(0,160))+'</span>':''}
   ${xy[2]==='district'?'<br><i>Село не найдено — точка в центре района</i>':xy[2]==='manual'?'<br><i>Точка поставлена вручную</i>':''}
   <div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap"><button class="btn sm" data-act="map-card" data-arg="${r[7]}|${r[8]}|${r[9]}">Карточка</button>${can?`<button class="btn sm" data-act="map-move" data-arg="${r[8]}|${r[9]}">Переставить точку</button>`:''}</div></div>`}
@@ -1958,7 +1961,7 @@ async function moveFarm(f,fu,d,nd,v,ext){
 /* из записи журнала: открыть карточку выбранного хозяйства поверх формы и сразу поправить */
 async function farmCard(p){const k=PK[p];if(!k){toast('Сначала выберите хозяйство из списка');return}
   const d=byId(S.districts,k.did)||{id:k.did,name:(k.where||'').split(', ').pop(),_us:[k.u]};
-  if(k.u!==myUid&&!isAdm()&&!grantOk(k.u,d)){toast('Хозяйство другого менеджера: только просмотр');return}
+  if(!edOk(k.u,d)){toast('Хозяйство открыто вам только для просмотра');return}
   let sn;try{sn=await db.collection('mgr/'+k.u+'/districts/'+k.did+'/farms').doc(k.fid).get()}catch(e){toast('Не удалось открыть хозяйство');return}
   if(!sn.exists){toast('Хозяйство не найдено в охвате');return}
   const f={id:k.fid,...sn.data(),_u:k.u};
@@ -2007,7 +2010,7 @@ function vDistrict(d){
   <div class="spread"><div class="row"><input id="ff-q" type="search" placeholder="Поиск: хозяйство, село, контакт" value="${esc(ff.q)}" style="min-width:240px"><select id="ff-stage" aria-label="Этап"><option value="">Все этапы</option>${Object.entries(FSTAGE).map(([k,v])=>`<option value="${k}"${ff.stage===k?' selected':''}>${v}</option>`).join('')}</select><select id="ff-mgr" aria-label="Менеджер"><option value="">Все менеджеры</option>${mg.map(m=>`<option${ff.mgr===m?' selected':''}>${esc(m)}</option>`).join('')}</select><select id="ff-risk" aria-label="Надёжность"><option value="">Любая надёжность</option>${Object.entries(RISK).map(([k,v])=>`<option value="${k}"${ff.risk===k?' selected':''}>${v.n}</option>`).join('')}<option value="none"${ff.risk==='none'?' selected':''}>Не оценён</option></select><select id="ff-set" aria-label="Населённый пункт"><option value="">Все населённые пункты</option>${vl.map(m=>`<option${ff.set===m?' selected':''}>${esc(m)}</option>`).join('')}</select><button class="btn sm" data-act="f-reset">Сбросить</button></div><span class="muted" id="fcount"></span></div><div class="muted" style="font-size:12.5px;margin:2px 0 8px">${Object.entries(RISK).map(([k,v])=>`<span style="margin-right:14px"><span class="dot ${v.c}"></span><b>${v.n}</b> (${FARMS.filter(f=>f.risk===k).length}): ${v.d}`).join('</span>')}</span></div><div id="flist"></div>`;
 }
 /* правка прямо в строке района: кто может править хозяйство (свой кабинет, руководство, совместный доступ) */
-const fEd=f=>{const d=byId(S.districts,farmsFor);return !!f&&!(f.mirror&&!isOwner)&&(f._u===myUid||isAdm()||grantOk(f._u,d))};
+const fEd=f=>{const d=byId(S.districts,farmsFor);return !!f&&!(f.mirror&&!isOwner)&&edOk(f._u,d)};
 const stCls=st=>st==='client'?'good':st==='contact'?'acc':st==='refused'?'bad':'';
 const fMgrOpts=cur=>{const l=managers().slice();if(cur&&!l.includes(cur))l.unshift(cur);return [['','—']].concat(l.map(m=>[m,m]))};
 async function fPatch(f,patch){try{await db.collection('mgr/'+f._u+'/districts/'+farmsFor+'/farms').doc(f.id).update(patch);Object.assign(f,patch);idxTouch(f._u,farmsFor);reloadIdx(1500);return true}catch(e){toast('Не удалось сохранить: '+((e&&(e.code||e.message))||'ошибка'));fillFarms();return false}}
@@ -3064,17 +3067,17 @@ function accPanel(){
      <div style="display:grid;grid-template-columns:minmax(0,1fr) 64px 64px;gap:0 4px;align-items:center;font-size:13px">
       <span class="muted" style="font-size:10.5px;text-transform:uppercase;letter-spacing:.04em;padding:4px 0">Район</span><span class="muted" style="font-size:10.5px;text-align:center">Смотрит</span><span class="muted" style="font-size:10.5px;text-align:center">Правит</span>
       ${L.map(d=>{const v=accOf(accM,uid,d),own=v==='own',bt='border-top:1px solid var(--line);padding:4px 0;'+(v==='-'?'opacity:.55;':'');
-      return `<span style="${bt}min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(d.name)}: хозяйств ${d.farmCount||0}">${esc(d.name)} <span class="muted" style="font-size:11px">${fmt(d.farmCount||0)}</span>${own?' <span class="chip ok" style="font-size:10px">свой</span>':''}${(d._us||[]).length>1?` <span class="muted" style="font-size:10.5px" title="Хозяйства района лежат в ${(d._us||[]).length} кабинетах">×${(d._us||[]).length}</span>`:''}</span>
-       <span style="${bt}text-align:center"><input type="checkbox" data-acc="${esc(d.id)}" data-lv="r"${own||v!=='-'?' checked':''}${own?' disabled':''} aria-label="${esc(d.name)}: смотрит"></span>
-       <span style="${bt}text-align:center"><input type="checkbox" data-acc="${esc(d.id)}" data-lv="w"${own||v==='w'?' checked':''}${own?' disabled':''} aria-label="${esc(d.name)}: правит"></span>`}).join('')}</div></div>`};
+      return `<span style="${bt}min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(d.name)}: хозяйств ${d.farmCount||0}">${esc(d.name)} <span class="muted" style="font-size:11px">${fmt(d.farmCount||0)}</span>${accIsOwn(uid,d)?' <span class="chip ok" style="font-size:10px" title="Хозяйства района лежат в кабинете этого менеджера">свой</span>':''}${(d._us||[]).length>1?` <span class="muted" style="font-size:10.5px" title="Хозяйства района лежат в ${(d._us||[]).length} кабинетах">×${(d._us||[]).length}</span>`:''}</span>
+       <span style="${bt}text-align:center"><input type="checkbox" data-acc="${esc(d.id)}" data-lv="r"${v!=='-'?' checked':''} aria-label="${esc(d.name)}: смотрит"></span>
+       <span style="${bt}text-align:center"><input type="checkbox" data-acc="${esc(d.id)}" data-lv="w"${own||v==='w'?' checked':''} aria-label="${esc(d.name)}: правит"></span>`}).join('')}</div></div>`};
   return `<div class="panel"><h3>Доступ к районам</h3>
-   <p class="muted" style="margin:0 0 8px;font-size:12.5px">Выберите менеджера и отметьте, какие районы он смотрит и в каких правит хозяйства. Свои районы (хозяйства лежат в его кабинете) он правит всегда. По умолчанию менеджер смотрит свою область из «Структуры». Правка действует сразу, новый список районов — после обновления страницы у менеджера.</p>
+   <p class="muted" style="margin:0 0 8px;font-size:12.5px">Выберите менеджера и отметьте, какие районы он смотрит и в каких правит хозяйства. По умолчанию менеджер правит свои районы (метка «свой» — хозяйства лежат в его кабинете) и смотрит свою область из «Структуры»; любую галочку можно снять или поставить. Правка действует сразу, новый список районов — после обновления страницы у менеджера.</p>
    <div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:8px">${ms.map(m=>`<button class="btn sm${m===accM?' pri':''}" data-act="acc-m" data-arg="${esc(m)}">${esc(m)}</button>`).join('')}</div>
    <div class="spread" style="flex-wrap:wrap;gap:6px;margin-bottom:8px;font-size:13px"><span><b>${esc(accM)}</b>: свои ${cnt.own} · правит ${cnt.w} · смотрит ${cnt.r}</span>${nEx?`<button class="btn sm" data-act="acc-reset" title="Убрать ручные настройки этого менеджера">Сбросить к умолчанию (${nEx})</button>`:''}</div>
    <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:10px">${regs.map(block).join('')}</div></div>`;
 }
 async function accSet(m,list){const o=ORG(),A={...(o.acc||{})},mm={...(A[m]||{})},uid=uidOfMgr(m);
-  list.forEach(([d,v])=>{if(!d||accOf(m,uid,d)==='own')return;if(v===accDef(m,d))delete mm[d.id];else mm[d.id]=v});
+  list.forEach(([d,v])=>{if(!d)return;const df=accIsOwn(uid,d)?'w':accDef(m,d);if(v===df)delete mm[d.id];else mm[d.id]=v});
   if(Object.keys(mm).length)A[m]=mm;else delete A[m];o.acc=A;const ok=await put('settings','org',o);render();if(ok)toast('Доступ сохранён')}
 /* структура: главы областей + кто кому подчинён (одна таблица; команды для доступа синхронизируются автоматически) */
 const orgRegion=m=>{const ar={...AREA_DEF,...(ORG().area||{})},H=headsMap(),R=Object.keys(H);return ar[m]||R.find(r=>H[r]===m)||R.find(r=>(teamList(H[r])||[]).includes(m))||teamRegionOf(m)};
@@ -3477,7 +3480,7 @@ document.addEventListener('click',async e=>{
   else if(a==='new-product')productForm();
   else if(a==='edit-product')productForm(id);
   else if(a==='new-farm')farmForm();
-  else if(a==='edit-farm'){const f=FARMS.find(x=>x.id===id);if(f&&((f.mirror&&!isOwner)||(f._u!==myUid&&!isAdm()&&!grantOk(f._u,byId(S.districts,farmsFor)))))toast('Хозяйство другого менеджера: только просмотр');else farmForm(id)}
+  else if(a==='edit-farm'){const f=FARMS.find(x=>x.id===id);if(f&&((f.mirror&&!isOwner)||!edOk(f._u,byId(S.districts,farmsFor))))toast('Хозяйство открыто вам только для просмотра');else farmForm(id)}
   else if(a==='jnew-open'){const m=newClientMap().get(arg);if(m&&m.act){jf.q=m.act.client;jf.st='done';jf.mgr='';jf.type='';jf.lim=200;qsel=qOf(m.act.date);jnOpen=false;render();setTimeout(()=>{const l=$('#jlist');if(l)l.scrollIntoView({behavior:'smooth',block:'start'})},60)}}
   else if(a==='gs-open'){const [di,...nm]=String(arg).split('|');tab='reach';ls('crm_tab','reach');openDistrict(di,nm.join('|'))}
   else if(a==='open-dist'){tab='reach';ls('crm_tab','reach');openDistrict(id)}
