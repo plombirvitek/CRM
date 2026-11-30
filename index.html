@@ -2219,7 +2219,7 @@ function qEdit(id,pre){
   <datalist id="dl_dept">${depts.map(n=>`<option value="${esc(n)}">`).join('')}</datalist><datalist id="dl_prod">${names.map(n=>`<option value="${esc(n)}">`).join('')}</datalist>
   <div style="margin:12px 0 4px;font-weight:600">Препараты</div>
   <div class="muted" style="font-size:12px;margin-bottom:4px">Название · количество · ед. · дата поставки · отпускная цена с НДС · сумма</div>
-  <div id="q-rows"></div><button type="button" class="btn sm" data-act="q-addrow">+ Препарат</button>
+  <div id="q-rows"></div><div class="row" style="gap:6px"><button type="button" class="btn sm" data-act="q-addrow">+ Препарат из каталога</button><button type="button" class="btn sm" data-act="q-addrow" data-arg="ext" title="Препарат, которого нет в каталоге и прайсе: название, единицу и цену впишите вручную">+ Не из каталога</button></div>
   <div class="spread" style="margin:10px 0"><b>Общая сумма поставки</b><b class="num" id="q-total">0 ₸</b></div>
   <div style="font-weight:600;margin-bottom:4px">Порядок оплаты</div>
   <div class="f">
@@ -2263,9 +2263,9 @@ function qCl(v){
   L._r=r;L.hidden=!r.length;
 }
 function qRows(){
-  const u=['л','кг','т','шт'];
+  const u=['л','кг','т','шт','уп'];
   $('#q-rows').innerHTML=QW.items.map((i,n)=>`<div class="qrow" data-n="${n}" style="display:grid;grid-template-columns:minmax(150px,1fr) 70px 54px 128px 92px 92px 24px;gap:5px;margin-bottom:5px;align-items:center">
-   <input data-i="${n}" data-k="name" list="dl_prod" value="${esc(i.name)}" placeholder="Препарат" aria-label="Препарат"><input data-i="${n}" data-k="qty" inputmode="decimal" value="${esc(i.qty)}" placeholder="Кол-во" aria-label="Количество">
+   <span style="position:relative;min-width:0;display:block"><input data-i="${n}" data-k="name"${i.ext?' style="width:100%;border-style:dashed;padding-right:74px"':' list="dl_prod" style="width:100%"'} value="${esc(i.name)}" placeholder="${i.ext?'Название препарата':'Препарат'}" aria-label="Препарат">${i.ext?'<input type="hidden" data-k="ext" value="1"><span class="chip" style="position:absolute;right:4px;top:50%;transform:translateY(-50%);font-size:10px;pointer-events:none">не из каталога</span>':''}</span><input data-i="${n}" data-k="qty" inputmode="decimal" value="${esc(i.qty)}" placeholder="Кол-во" aria-label="Количество">
    <select data-i="${n}" data-k="unit" aria-label="Ед.">${u.map(x=>`<option${x===(i.unit||'л')?' selected':''}>${x}</option>`).join('')}</select>
    <input data-i="${n}" data-k="date" type="date" value="${esc(i.date||'')}" aria-label="Дата поставки"><input data-i="${n}" data-k="price" inputmode="decimal" value="${esc(i.price)}" placeholder="Цена" aria-label="Цена">
    <span class="num muted qsum" style="text-align:right;font-size:13px"></span><button type="button" class="x" data-act="q-delrow" data-arg="${n}" aria-label="Убрать" style="border:0;background:none;font-size:18px;cursor:pointer;color:var(--muted)">×</button></div>`).join('');
@@ -2289,7 +2289,7 @@ function qUpd(){
 async function qSave(quiet){
   const q=qRead(),c=qCalc(q);
   if(!q.client.trim()){$('#q-msg').textContent='Укажите контрагента.';return false}
-  const items=c.items.map(i=>({name:i.name,qty:nf(i.qty),unit:i.unit||'л',price:nf(i.price),date:i.date||''}));
+  const items=c.items.map(i=>({name:i.name,qty:nf(i.qty),unit:i.unit||'л',price:nf(i.price),date:i.date||'',...(i.ext?{ext:1}:{})}));
   const id=q.id||newId('quotes');
   const data={...q,id:undefined,items,total:c.total,firstSum:c.first,pct:c.pct,num:q.num,manager:q.manager||meDef(),updatedAt:Date.now()};
   delete data.id;delete data._m;delete data._u;
@@ -2336,7 +2336,7 @@ async function qAct(a,id,arg){
   else if(a==='q-new')qEdit();
   else if(a==='q-edit')qEditFresh(id);
   else if(a==='q-back'){QW=null;qList()}
-  else if(a==='q-addrow'){qRead();QW.items.push({name:'',qty:'',unit:'л',price:'',date:(QW.items[QW.items.length-1]||{}).date||''});qRows();qUpd()}
+  else if(a==='q-addrow'){qRead();const last=QW.items[QW.items.length-1];const blank=last&&!last.name&&!last.qty&&!last.price;const it={name:'',qty:'',unit:'л',price:'',date:(last||{}).date||''};if(arg==='ext')it.ext=1;if(blank)QW.items[QW.items.length-1]=it;else QW.items.push(it);qRows();qUpd();const ins=document.querySelectorAll('#q-rows [data-k=name]');if(ins.length)ins[ins.length-1].focus()}
   else if(a==='q-delrow'){qRead();QW.items.splice(+arg,1);if(!QW.items.length)QW.items.push({name:'',qty:'',unit:'л',price:'',date:''});qRows();qUpd()}
   else if(a==='q-save'){if(await qSave()){}}
   else if(a==='q-del'){const b=document.querySelector('[data-act=q-del]');if(b&&!b.dataset.sure){b.dataset.sure=1;b.textContent='Точно удалить?';return}if(QW&&QW.id){await del('quotes',QW.id);QW=null;qList()}}
