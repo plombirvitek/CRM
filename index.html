@@ -2294,6 +2294,7 @@ function qEdit(id,pre){
    <label class="fld"><span>Срок окончательного расчёта</span><input id="q_finalDate" type="date"></label>
   </div>
   <div class="muted" id="q-payinfo" style="margin:4px 0 8px"></div>
+  <div class="f"><label class="fld"><span>Получение товара</span><select id="q_ship"><option value="pickup">Самовывоз со склада</option><option value="delivery">Доставка</option></select></label><label class="fld"><span>Адрес доставки (если доставка)</span><input id="q_shipAddr" placeholder="область, район, село"></label></div>
   <label class="fld wide"><span>Наименование покупателя для заявки и КП (как в реквизитах; если пусто — берётся контрагент)</span><input id="q_buyer" placeholder="ТОО «Содружество-2»"></label>
   <label class="fld wide"><span>Реквизиты покупателя</span><textarea id="q_requisites" rows="5" placeholder="Наименование, БИН/ИИН, адрес, банк, ИИК, БИК, контакты…"></textarea></label>
   <label class="fld wide"><span>Комментарий для шефа (не попадёт в КП)</span><textarea id="q_note" rows="2"></textarea></label>
@@ -2302,12 +2303,12 @@ function qEdit(id,pre){
    <label class="fld wide"><span>Доставка</span><input id="q_delivery" placeholder="самовывоз / доставка ТК"></label>
    ${[1,2,3,4].map(n=>`<label class="fld wide"><span>Пункт ${n}</span><textarea id="q_c${n}" rows="2"></textarea></label>`).join('')}</div></details>
   <div class="actions"><span>${QW.id?'<button type="button" class="btn danger" data-act="q-del">Удалить</button>':''}</span>
-   <span class="row" style="flex-wrap:wrap;justify-content:flex-end"><button type="button" class="btn" data-act="q-prev" data-arg="app">Заявка · PDF</button><button type="button" class="btn" data-act="q-prev" data-arg="kp" id="q-kpbtn">КП · PDF</button><button type="button" class="btn" data-act="q-back">К списку</button><button type="button" class="btn pri" data-act="q-save">Сохранить</button></span></div>
+   <span class="row" style="flex-wrap:wrap;justify-content:flex-end"><button type="button" class="btn" data-act="q-prev" data-arg="app">Заявка · PDF</button><button type="button" class="btn" data-act="q-prev" data-arg="kp" id="q-kpbtn">КП · PDF</button><button type="button" class="btn" data-act="q-dog" title="Договор поставки и приложение в Word по данным заявки">Договор · Word</button><button type="button" class="btn" data-act="q-back">К списку</button><button type="button" class="btn pri" data-act="q-save">Сохранить</button></span></div>
   <div class="muted" id="q-msg" style="font-size:12px;margin-top:6px"></div></div>`;
   m.hidden=false;
   const set=(k,v)=>{const e=$('#q_'+k);if(e)e.value=v==null?'':v};
-  ['dept','manager','date','status','client','buyer','payMode','prepayDate','finalDate','requisites','note','kpDate','delivery','c1','c2','c3','c4'].forEach(k=>set(k,QW[k]));
-  set('payv',QW.payMode==='sum'?QW.first:QW.pct);$('#q_numv').textContent=QW.num||'';
+  ['dept','manager','date','status','client','buyer','payMode','prepayDate','finalDate','requisites','note','kpDate','delivery','c1','c2','c3','c4','ship','shipAddr'].forEach(k=>set(k,QW[k]));
+  set('payv',QW.payMode==='sum'?QW.first:QW.pct);if(!$('#q_ship').value)$('#q_ship').value='pickup';$('#q_numv').textContent=QW.num||'';
   if(!qCanApprove()){const so=$('#q_status');if(so)[...so.options].forEach(o=>{if((o.value==='approved'||o.value==='rejected')&&o.value!==QW.status)o.disabled=true})}
   if(QW.status==='rejected'&&QW.rejectNote){const mm=$('#q-msg');if(mm)mm.textContent='Отклонена: '+QW.rejectNote}
   qRows();qUpd();
@@ -2338,7 +2339,7 @@ function qRows(){
 function qRead(){
   const q=QW;
   q.items=[...document.querySelectorAll('#q-rows .qrow')].map(r=>{const o={};r.querySelectorAll('[data-k]').forEach(e=>o[e.dataset.k]=e.value);return o});
-  ['dept','manager','date','status','client','buyer','payMode','prepayDate','finalDate','requisites','note','kpDate','delivery','c1','c2','c3','c4'].forEach(k=>{const e=$('#q_'+k);if(e)q[k]=e.value});
+  ['dept','manager','date','status','client','buyer','payMode','prepayDate','finalDate','requisites','note','kpDate','delivery','c1','c2','c3','c4','ship','shipAddr'].forEach(k=>{const e=$('#q_'+k);if(e)q[k]=e.value});
   const v=$('#q_payv').value;if(q.payMode==='sum'){q.first=v;q.pct=''}else{q.pct=v;q.first=''}
   return q;
 }
@@ -2365,6 +2366,124 @@ async function qSave(quiet){
   if(ok){QW.id=id;if(!quiet)$('#q-msg').textContent='Сохранено.'}
   return ok;
 }
+/* ---------- договор поставки и приложение из заявки на КП ---------- */
+function numWordsRu(n){
+  n=Math.floor(Math.abs(n));if(!n)return 'ноль';
+  const U=['','один','два','три','четыре','пять','шесть','семь','восемь','девять'],UF=['','одна','две'],
+    T=['десять','одиннадцать','двенадцать','тринадцать','четырнадцать','пятнадцать','шестнадцать','семнадцать','восемнадцать','девятнадцать'],
+    D=['','','двадцать','тридцать','сорок','пятьдесят','шестьдесят','семьдесят','восемьдесят','девяносто'],
+    H=['','сто','двести','триста','четыреста','пятьсот','шестьсот','семьсот','восемьсот','девятьсот'],
+    G=[['','',''],['тысяча','тысячи','тысяч'],['миллион','миллиона','миллионов'],['миллиард','миллиарда','миллиардов']];
+  const form=(x,f)=>{x%=100;if(x>10&&x<20)return f[2];x%=10;return x===1?f[0]:(x>=2&&x<=4?f[1]:f[2])};
+  const out=[];let g=0;
+  while(n>0){const x=n%1000;if(x){const w=[];w.push(H[Math.floor(x/100)]);const t=x%100;if(t>=10&&t<20)w.push(T[t-10]);else{w.push(D[Math.floor(t/10)]);const u=t%10;w.push(g===1&&u<3?UF[u]||U[u]:U[u])}
+      if(g)w.push(form(x,G[g]));out.unshift(w.filter(Boolean).join(' '))}
+    n=Math.floor(n/1000);g++}
+  return out.join(' ');
+}
+const capF=s=>s?s[0].toUpperCase()+s.slice(1):s;
+function tengeWords(x){const r=Math.round((+x||0)*100),t=Math.floor(r/100),k=r%100;return capF(numWordsRu(t))+' теңге'+(k?' '+String(k).padStart(2,'0')+' тиын':'')}
+const dFmt=x=>{const v=Math.round((+x||0)*100)/100;return v.toLocaleString('ru-RU',{minimumFractionDigits:Number.isInteger(v)?0:2,maximumFractionDigits:2}).replace(/ /g,' ')};
+const qFmt=x=>{const v=+x||0;return v.toLocaleString('ru-RU',{maximumFractionDigits:3}).replace(/ /g,' ')};
+const dQ=s=>{const m=/^(\d{4})-(\d\d)-(\d\d)/.exec(s||'');return m?'«'+m[3]+'» '+MONTHS[+m[2]-1]+' '+m[1]:'«__» ________ 20__'};
+const UNIT_W={'л':'литр','кг':'кг','т':'тонна','шт':'шт.','уп':'упак.'};
+/* подписанты по подразделениям: settings/contracts.depts */
+const CONTRACT_DEF={'г. Петропавловск':{by:'руководителя подразделения г. Петропавловск Бурковского Николая Романовича',basis:'Доверенности № 02 от 05 января 2026 г.',title:'Руководитель подразделения г. Петропавловск',short:'Н.Р. Бурковский',email:'k.yurova@fmrus.ru',warehouse:'г. Петропавловск, улица Северная 1Б, склад «Норд-Агрохим»'}};
+const CSET=()=>byId(S.settings,'contracts')||{};
+const CDEPTS=()=>CSET().depts?{...CSET().depts}:{...CONTRACT_DEF};
+const cdNorm=s=>String(s||'').toLowerCase().replace(/ё/g,'е').replace(/^г\.?\s*/,'').replace(/[^а-яa-z0-9]/g,'');
+function cdFind(dept){const D=CDEPTS(),k=cdNorm(dept);return Object.keys(D).find(x=>cdNorm(x)===k)||Object.keys(D).find(x=>k&&(cdNorm(x).includes(k)||k.includes(cdNorm(x))))||''}
+function contractData(q,o){
+  const c=qCalc(q),D=CDEPTS()[o.dept]||{},pct1=c.total?Math.round(c.first/c.total*10000)/100:0,p2=Math.max(0,c.total-c.first);
+  const buyer=(q.buyer||q.client||'').trim();
+  return {num:o.num||'____',cDate:dQ(o.cDate),aDate:dQ(o.aDate||o.cDate),appNo:String(o.appNo||1),
+    sBy:D.by||'',sBasis:D.basis||'',sTitle:D.title||'',sShort:D.short||'',sEmail:D.email||'',
+    buyer,bBy:o.bBy||'',bBasis:o.bBasis||'Устава',bTitle:o.bTitle||'Генеральный директор',bShort:o.bShort||'',bEmail:o.bEmail||'',
+    requisites:(q.requisites||'').trim(),
+    items:c.items.map((i,n)=>({n:n+1,name:i.name||'',qty:qFmt(nf(i.qty)),date:dmy(i.date)||'',unit:UNIT_W[i.unit]||i.unit||'',price:dFmt(nf(i.price)),sum:dFmt(nf(i.qty)*nf(i.price))})),
+    total:dFmt(c.total),totalWords:tengeWords(c.total),
+    p1pct:String(pct1).replace('.',','),p1sum:dFmt(c.first),p1words:tengeWords(c.first).replace(/ теңге.*$/,'').replace(/^./,ch=>ch.toLowerCase()),p1date:dQ(q.prepayDate),
+    hasP2:p2>0.004,p2pct:String(Math.round((100-pct1)*100)/100).replace('.',','),p2sum:dFmt(p2),p2words:tengeWords(p2).replace(/ теңге.*$/,'').replace(/^./,ch=>ch.toLowerCase()),p2date:dQ(q.finalDate),
+    pickup:(q.ship||'pickup')!=='delivery',
+    delivery:(q.ship||'pickup')==='delivery'?'Доставка Товара Покупателю осуществляется Поставщиком с привлечением третьих лиц (грузоперевозчиков) по адресу: '+((q.shipAddr||'').trim()||'________________')+'.':'Самовывоз Товара Покупателем со склада Поставщика, расположенного по адресу: '+(D.warehouse||'________________')+'.'};
+}
+/* загрузка библиотек и сборка .docx */
+let DXL=null;
+function loadDocxLibs(){
+  if(DXL)return DXL;
+  const ld=src=>new Promise((ok,no)=>{const sc=document.createElement('script');sc.src=src;sc.onload=ok;sc.onerror=()=>no(new Error('Не удалось загрузить '+src));document.head.appendChild(sc)});
+  DXL=ld('https://cdn.jsdelivr.net/npm/pizzip@3.1.7/dist/pizzip.min.js').then(()=>ld('https://cdnjs.cloudflare.com/ajax/libs/docxtemplater/3.47.4/docxtemplater.js')).catch(e=>{DXL=null;throw e});
+  return DXL;
+}
+async function buildDocx(tpl,data){
+  await loadDocxLibs();
+  const r=await fetch('tpl/'+tpl+'.docx?v=1');if(!r.ok)throw new Error('Нет шаблона '+tpl);
+  const zip=new PizZip(await r.arrayBuffer());
+  const doc=new window.docxtemplater(zip,{paragraphLoop:true,linebreaks:true,nullGetter:()=>''});
+  doc.render(data);
+  return doc.getZip().generate({type:'blob',mimeType:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'});
+}
+/* окно «Договор» из заявки */
+function qDogPrev(q){ /* последний договор этого покупателя в других заявках */
+  const k=cdNorm(q.buyer||q.client);
+  return S.quotes.filter(x=>x.id!==q.id&&x.contract&&x.contract.num&&cdNorm(x.buyer||x.client)===k).sort((a,b)=>(b.contract.at||0)-(a.contract.at||0))[0];
+}
+function qDog(){
+  const q=qRead();if(!(q.client||'').trim()){$('#q-msg').textContent='Укажите контрагента.';return}
+  const c=q.contract||{},prev=qDogPrev(q),D=CDEPTS(),dk=c.dept||cdFind(q.dept)||Object.keys(D)[0]||'';
+  const pc=prev&&prev.contract,maxApp=pc?Math.max(...S.quotes.filter(x=>x.contract&&x.contract.num===pc.num).map(x=>+x.contract.appNo||1)):0;
+  const mode=c.mode||(pc?'app':'new');
+  const v={mode,num:c.num||(mode==='app'&&pc?pc.num:''),cDate:c.cDate||(mode==='app'&&pc?pc.cDate:todayStr()),appNo:c.appNo||(mode==='app'&&pc?maxApp+1:1),aDate:c.aDate||todayStr(),
+    dept:dk,bBy:c.bBy||(pc&&pc.bBy)||'',bBasis:c.bBasis||(pc&&pc.bBasis)||'Устава',bTitle:c.bTitle||(pc&&pc.bTitle)||'Генеральный директор',bShort:c.bShort||(pc&&pc.bShort)||'',bEmail:c.bEmail||(pc&&pc.bEmail)||''};
+  const fl=(k,l,ph,t)=>`<label class="fld"><span>${l}</span><input id="dg_${k}" type="${t||'text'}" value="${esc(v[k]||'')}" placeholder="${esc(ph||'')}"></label>`;
+  const m=$('#modal2');
+  m.innerHTML=`<div class="sheet" id="dgf" style="max-width:760px" role="dialog" aria-modal="true" aria-label="Договор"><div class="sheet-h"><h2>Договор поставки · ${esc(q.buyer||q.client)}</h2><button class="x" data-close aria-label="Закрыть">×</button></div>
+   ${q.status!=='approved'?'<div class="muted" style="margin-bottom:8px;color:var(--bad,#c0392b)">Заявка ещё не согласована — проверьте цены и условия перед отправкой клиенту.</div>':''}
+   <div class="f" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:6px 10px">
+    <label class="fld wide" style="grid-column:1/-1"><span>Что оформляем</span><select id="dg_mode"><option value="new"${v.mode==='new'?' selected':''}>Новый договор + Приложение №1</option><option value="app"${v.mode==='app'?' selected':''}>Приложение к действующему договору${pc?` (№${esc(pc.num)} от ${dmy(pc.cDate)})`:''}</option></select></label>
+    ${fl('num','№ договора','например 45/26KZ')}${fl('cDate','Дата договора','','date')}
+    ${fl('appNo','№ приложения')}${fl('aDate','Дата приложения','','date')}
+    <label class="fld wide" style="grid-column:1/-1"><span>От ФМРус подписывает (подразделение)</span><select id="dg_dept">${Object.keys(D).map(k=>`<option${k===v.dept?' selected':''}>${esc(k)}</option>`).join('')}</select></label>
+    <label class="fld"><span>Получение товара</span><select id="dg_ship"><option value="pickup"${(q.ship||'pickup')!=='delivery'?' selected':''}>Самовывоз со склада</option><option value="delivery"${q.ship==='delivery'?' selected':''}>Доставка</option></select></label>
+    <label class="fld"><span>Адрес доставки</span><input id="dg_shipAddr" value="${esc(q.shipAddr||'')}" placeholder="для доставки"></label>
+    ${fl('bBy','Покупатель «в лице» (кого)','Генерального директора Иванова Ивана Ивановича')}${fl('bBasis','Действует на основании','Устава')}
+    ${fl('bTitle','Подпись покупателя: должность','Генеральный директор')}${fl('bShort','Подпись: И.О. Фамилия','И.И. Иванов')}
+    ${fl('bEmail','E-mail покупателя для документов (ЭДО)','')}
+   </div>
+   <div class="muted" style="font-size:12px;margin:6px 0">Реквизиты покупателя берутся из заявки. Товары, цены, суммы прописью и порядок оплаты — тоже из заявки.</div>
+   <div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn pri" data-act="q-dgdl" data-arg="dogovor" id="dg_b1">Договор · Word</button><button class="btn pri" data-act="q-dgdl" data-arg="prilozhenie">Приложение · Word</button><button class="btn" data-close>Закрыть</button><span class="muted" id="dg_msg" style="font-size:12px"></span></div></div>`;
+  m.hidden=false;
+  const sync=()=>{const md=$('#dg_mode').value;$('#dg_b1').hidden=md==='app'};sync();
+  $('#dg_mode').onchange=()=>{const md=$('#dg_mode').value;if(md==='app'&&pc){$('#dg_num').value=pc.num;$('#dg_cDate').value=pc.cDate||'';$('#dg_appNo').value=maxApp+1}else if(md==='new'){if(pc&&$('#dg_num').value===pc.num)$('#dg_num').value='';$('#dg_cDate').value=todayStr();$('#dg_appNo').value=1}sync()};
+}
+async function qDogDl(kind){
+  const g=k=>($('#dg_'+k)||{}).value||'',msg=$('#dg_msg');
+  const o={mode:g('mode'),num:g('num').trim(),cDate:g('cDate'),appNo:g('appNo').trim()||'1',aDate:g('aDate'),dept:g('dept'),bBy:g('bBy').trim(),bBasis:g('bBasis').trim()||'Устава',bTitle:g('bTitle').trim()||'Генеральный директор',bShort:g('bShort').trim(),bEmail:g('bEmail').trim(),at:Date.now()};
+  if(!o.num){msg.textContent='Укажите № договора.';return}
+  const q=QW;q.ship=g('ship');q.shipAddr=g('shipAddr');q.contract=o;
+  const e1=$('#q_ship'),e2=$('#q_shipAddr');if(e1)e1.value=q.ship;if(e2)e2.value=q.shipAddr;
+  try{
+    msg.textContent='Готовлю файл…';
+    const blob=await buildDocx(kind,contractData(q,o));
+    const safe=s=>String(s||'').replace(/[\\/]+/g,'-').replace(/[:*?"<>|«»]+/g,'').replace(/\s+/g,' ').trim();
+    const nm=kind==='dogovor'?`Договор поставки №${safe(o.num)} ${safe(q.buyer||q.client)}.docx`:`Приложение №${safe(o.appNo)} к договору №${safe(o.num)} ${safe(q.buyer||q.client)}.docx`;
+    const dl=await window.claude?.use?.('downloads');
+    if(dl)await dl.save({filename:nm,data:blob});else{const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=nm;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),4000)}
+    msg.textContent='Файл «'+nm+'» сохранён.';
+    try{await qSave(true)}catch(x){}
+  }catch(e){msg.textContent=(e&&e.code==='declined')?'Сохранение отменено.':'Не удалось сформировать файл: '+((e&&(e.message||e.code))||'ошибка')}
+}
+/* настройки подписантов (вкладка «Данные», только владелец) */
+function cdPanel(){
+  const D=CDEPTS(),ks=Object.keys(D);
+  const F=[['by','В лице (кого)'],['basis','На основании'],['title','Подпись: должность'],['short','Подпись: И.О. Фамилия'],['email','E-mail для документов'],['warehouse','Склад самовывоза (адрес)']];
+  return `<div class="panel wide"><h3>Договоры: подписанты по подразделениям</h3><p style="margin:0 0 8px;font-size:12.5px" class="muted">Подставляются в договор и приложение из заявки на КП по полю «Подразделение». Пример для Петропавловска взят из образца договора.</p>
+  <div style="display:grid;gap:10px">${ks.map((k,i)=>`<div style="border:1px solid var(--line);border-radius:8px;padding:8px 10px"><div class="spread" style="margin-bottom:6px"><input data-cd="${i}" data-k="name" value="${esc(k)}" aria-label="Подразделение" style="font-weight:600;max-width:260px"><button class="btn sm" data-act="q-cd-del" data-arg="${i}">Убрать</button></div>
+   <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:6px">${F.map(([f,l])=>`<label class="fld"><span>${l}</span><input data-cd="${i}" data-k="${f}" value="${esc((D[k]||{})[f]||'')}"></label>`).join('')}</div></div>`).join('')}</div>
+  <div class="row" style="gap:6px;margin-top:8px"><button class="btn sm" data-act="q-cd-add">+ Подразделение</button><button class="btn pri sm" data-act="q-cd-save">Сохранить</button></div></div>`;
+}
+function cdRead(){const rows={};document.querySelectorAll('[data-cd]').forEach(e=>{const i=e.dataset.cd;(rows[i]=rows[i]||{})[e.dataset.k]=e.value.trim()});const out={};Object.values(rows).forEach(r=>{const n=r.name;if(!n)return;delete r.name;out[n]=r});return out}
+
 function qPreview(kind){
   const q=qRead();if(kind==='kp'&&q.status!=='approved')return;
   const html=kind==='kp'?qDocKp(q):qDocApp(q),m=$('#modal2');
@@ -2407,6 +2526,11 @@ async function qAct(a,id,arg){
   else if(a==='q-del'){const b=document.querySelector('[data-act=q-del]');if(b&&!b.dataset.sure){b.dataset.sure=1;b.textContent='Точно удалить?';return}if(QW&&QW.id){await del('quotes',QW.id);QW=null;qList()}}
   else if(a==='q-pickcl'){const L=$('#q-cl'),x=L&&L._r&&L._r[+arg];if(x){$('#q_client').value=x[0];L.hidden=true;qUpd()}}
   else if(a==='q-prev')qPreview(arg);
+  else if(a==='q-dog')qDog();
+  else if(a==='q-dgdl')qDogDl(arg);
+  else if(a==='q-cd-add'&&isOwner){const d=cdRead();d['Новое подразделение '+(Object.keys(d).length+1)]={};const o={...CSET(),depts:d};S.settings=S.settings.filter(x=>x.id!=='contracts').concat([{id:'contracts',...o}]);render()}
+  else if(a==='q-cd-del'&&isOwner){const d=cdRead(),k=Object.keys(d)[+arg];delete d[k];const o={...CSET(),depts:d};S.settings=S.settings.filter(x=>x.id!=='contracts').concat([{id:'contracts',...o}]);render()}
+  else if(a==='q-cd-save'&&isOwner){const d=cdRead();const ok=await put('settings','contracts',{depts:d,at:Date.now()});toast(ok?'Подписанты сохранены':'Не удалось сохранить')}
   else if(a==='q-pdf')qPdf(arg);
 }
 
@@ -3170,7 +3294,7 @@ function vData(){
   return nav+`<div class="dgrid">
     <div class="panel"><h3>В базе</h3><div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px">${st.map(([k,v])=>`<div><div class="num" style="font-size:18px;font-weight:700">${fmt(v)}</div><div class="muted" style="font-size:11.5px">${k}</div></div>`).join('')}</div></div>
     <div class="panel"><h3>Нормы KPI на квартал</h3><form id="kpiForm" style="display:grid;grid-template-columns:1fr 1fr auto;gap:8px;align-items:end"><label class="fld"><span>Выездов</span><input id="n_visit" type="number" min="1" value="${N.visit}"></label><label class="fld"><span>Прочих контактов</span><input id="n_other" type="number" min="1" value="${N.other}"></label><button class="btn pri" type="submit">Сохранить</button></form><p class="muted" style="margin:6px 0 0;font-size:12px">На одного менеджера за квартал.</p></div>
-    ${bkPanel()}${gramPanel()}${stagePanel()}${dupPanel()}
+    ${bkPanel()}${gramPanel()}${stagePanel()}${dupPanel()}${isOwner?cdPanel():''}
     ${dn?`<div class="panel wide"><h3>Дубли в журнале</h3><p style="margin:0 0 10px">Найдено: дублей ${dsc.dups.length} (из них от первой версии загрузки: ${dsc.legacy}), пустых строк ${dsc.blank.length}. Остаётся запись с более полными данными.</p><button class="btn pri" data-act="dup-clean">Удалить ${dn}</button></div>`:''}
   </div>`;
 }
