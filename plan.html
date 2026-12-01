@@ -39,7 +39,7 @@ async function ensureLogin(){
     if(!sess){if(document.body)await loginUI();else await new Promise(r=>addEventListener('DOMContentLoaded',r)).then(loginUI)}
     const r=await rest('profiles?user_id=eq.'+sess.uid+'&select=old_uid,name,is_admin');const a=await r.json();
     if(!a.length)throw new Error('Нет профиля');prof=a[0];
-    if(!prof.is_admin){document.body.innerHTML='<div style="max-width:420px;margin:80px auto;font:16px -apple-system,sans-serif;text-align:center"><b>Нет доступа</b><p>Планирование продаж доступно только руководству.</p><p><a href="./">Вернуться в CRM</a></p></div>';throw new Error('no access')}
+    try{const g=await(await rest('grants?old_uid=eq.'+enc(prof.old_uid)+'&select=prefix')).json();prof.priv=!!prof.is_admin||g.some(x=>x.prefix==='plan/')}catch(e){prof.priv=!!prof.is_admin}
   })();
   return loginP;
 }
@@ -93,7 +93,7 @@ function bump(path){setTimeout(()=>listeners.filter(l=>l.path===path).forEach(l=
 setInterval(()=>{if(document.hidden||!sess)return;listeners.forEach(l=>l.run())},20000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&sess)listeners.forEach(l=>l.run())});
 const db={collection:p=>collRef('plan/'+p),doc:p=>{const i=p.lastIndexOf('/');return docRef('plan/'+p.slice(0,i),p.slice(i+1))}};
-const user={async id(){await ensureLogin();return prof.old_uid},async isOwner(){await ensureLogin();return !!prof.is_admin},
+const user={async id(){await ensureLogin();return prof.old_uid},async isOwner(){await ensureLogin();return !!prof.priv},async me(){await ensureLogin();return{uid:prof.old_uid,name:prof.name,admin:!!prof.is_admin,priv:!!prof.priv}},
   async profiles(ids){await ensureLogin();const r=await rest('profiles?select=old_uid,name');const a=await r.json();const m={};a.forEach(x=>m[x.old_uid]=x.name);return Object.fromEntries(ids.map(i=>[i,{id:i,name:m[i]||''}]))}};
 const downloads={async save({filename,data}){if(!(data instanceof Blob)){const x=(filename.split('.').pop()||'').toLowerCase();data=new Blob([data],{type:x==='html'?'text/html;charset=utf-8':x==='xlsx'?'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':x==='pdf'?'application/pdf':x==='csv'?'text/csv;charset=utf-8':'application/octet-stream'})}const a=document.createElement('a');a.href=URL.createObjectURL(data);a.download=filename;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},2000)}};
 window.claude={use:async n=>{if(n==='db'){await ensureLogin();return db}if(n==='user'){await ensureLogin();return user}if(n==='downloads')return downloads;return null}};
@@ -225,11 +225,12 @@ const CAT_ORDER=Object.fromEntries(CATALOG_SRC.map((c,i)=>[c.k,i]));
 /* разбивка по кварталам пока скрыта: только общий план (вернуть — NOQ=false) */
 const NOQ=true;
 const QCOL=['#e8b4b6','#b5545a','#7C2529','#4a1518'];
-const STATUS={draft:['Черновик','warn'],review:['На согласовании','acc'],approved:['Утверждён','good']};
+const STATUS={draft:['В работе','warn'],head:['У руководителя области','acc'],review:['На утверждении','acc'],approved:['Утверждён','good']};
 const short=n=>{const p=n.split(' ');return p[0]+(p[1]?' '+p[1][0]+'.':'')};
 
 /* ---------- состояние ---------- */
-let db=null,user=null,isOwner=false,myId='',ready=false;
+let db=null,user=null,isOwner=false,myId='',ready=false,ME={name:'',uid:''};
+const MST={};
 let season='2027',region=ls('pp_region')||'sko',tab=ls('pp_tab')||'matrix';
 let CAT=[],EXT={prices:{},extra:[]},SET={},PLANS={},names={};
 function buildCat(){CAT=CATALOG_SRC.map(c=>({id:c.k,name:c.name,group:c.group,ai:c.ai,unit:c.unit,origin:c.origin,isNew:c.new,price:(EXT.prices||{})[c.k]||null})).concat((EXT.extra||[]).map(x=>({...x,extra:true,price:(EXT.prices||{})[x.id]||null})))}
@@ -248,7 +249,20 @@ const curMgrs=()=>curRegs().flatMap(r=>r.mgrs.map(m=>({m,r:r.id})));
 const season4=g=>(SET.season&&SET.season[g])||SEASON_DEF[g]||[25,25,25,25];
 const price=p=>+p.price||0;
 const lit=(r,pid,m)=>+((planOf(r).qty[pid]||{})[m])||0;
-const locked=r=>planOf(r).status==='approved';
+const mst=(r,m)=>{const o=MST[r]||(MST[r]={});return o[m]||(o[m]={st:'draft',log:[]})};
+const isHead=r=>!!regOf(r)&&regOf(r).head===ME.name;
+const canEditQ=(r,m)=>{if(!db)return false;const st=mst(r,m).st;if(isOwner)return st!=='approved';if(isHead(r))return st==='draft'||st==='head';return m===ME.name&&st==='draft'};
+const canGoals=r=>!!db&&(isOwner||isHead(r));
+const myRegs=()=>isOwner?REGIONS:REGIONS.filter(r=>r.mgrs.includes(ME.name));
+const regSt=r=>{const ms=regOf(r).mgrs,c={draft:0,head:0,review:0,approved:0};ms.forEach(m=>c[mst(r,m).st]++);
+ if(c.approved===ms.length)return['Утверждён','good'];
+ const t=[];if(c.approved)t.push('утверждено '+c.approved);if(c.review)t.push('на утверждении '+c.review);if(c.head)t.push('у руководителя '+c.head);if(c.draft)t.push('в работе '+c.draft);
+ return[t.join(', '),c.draft?'warn':'acc']};
+const qPath=(r,m)=>'qty/'+season+'-'+r+'-'+regOf(r).mgrs.indexOf(m);
+function saveQty(r,m){const q={};for(const pid in planOf(r).qty){const v=planOf(r).qty[pid][m];if(v)q[pid]=v}const x=mst(r,m);save(qPath(r,m),{r,m,st:x.st,log:x.log||[],qty:q})}
+function setMgrQty(r,m,d){const pl=planOf(r);for(const pid in pl.qty){delete pl.qty[pid][m];if(!Object.keys(pl.qty[pid]).length)delete pl.qty[pid]}
+ const q=(d&&d.qty)||{};for(const pid in q){(pl.qty[pid]=pl.qty[pid]||{})[m]=q[pid]}
+ const x=mst(r,m);x.st=(d&&d.st)||'draft';x.log=(d&&d.log)||[]}
 function mgrTot(r,m){let s=0,l=0;for(const p of CAT){const q=lit(r,p.id,m);l+=q;s+=q*price(p)}return{s,l}}
 function mgrQ(r,m){const q=[0,0,0,0];for(const p of CAT){const v=lit(r,p.id,m)*price(p);if(v)season4(p.group).forEach((w,k)=>q[k]+=v*w/100)}return q}
 function prodTot(pid){let l=0;for(const {m,r} of curMgrs())l+=lit(r,pid,m);return l}
@@ -267,30 +281,28 @@ async function flush(path){
  busy[path]=false;
 }
 const planPath=r=>'plans/'+season+'-'+r;
-function savePlan(r){save(planPath(r),planOf(r))}
+function savePlan(r){const {qty,status,...rest}=planOf(r);save(planPath(r),rest)}
 function mark(t){const el=$('#svst');if(el)el.textContent=t}
 
 /* ---------- отрисовка ---------- */
 function renderHeader(){
  const rs=$('#region');
- const h=REGIONS.map(r=>`<option value="${r.id}"${r.id===region?' selected':''}>${r.name} (${r.city})</option>`).join('')+`<option value="all"${region==='all'?' selected':''}>Вся компания</option>`;
+ const h=myRegs().map(r=>`<option value="${r.id}"${r.id===region?' selected':''}>${r.name} (${r.city})</option>`).join('')+(isOwner?`<option value="all"${region==='all'?' selected':''}>Вся компания</option>`:'');
  if(rs.dataset.h!==h){rs.dataset.h=h;rs.innerHTML=h}
  if(region==='all'){
-  $('#status').innerHTML=REGIONS.map(r=>{const[s,c]=STATUS[planOf(r.id).status];return `<span class="chip ${c}" title="${s}">${r.name}: ${s.toLowerCase()}</span>`}).join(' ');
+  $('#status').innerHTML=REGIONS.map(r=>{const[s,c]=regSt(r.id);return `<span class="chip ${c}" title="${s}">${r.name}: ${s.toLowerCase()}</span>`}).join(' ');
   $('#flow').innerHTML='';
- }else{
-  const p=planOf(region),[s,c]=STATUS[p.status];const last=(p.log||[]).filter(x=>x.act==='approved').slice(-1)[0];
-  $('#status').innerHTML=`<span class="chip ${c}">${s}${p.status==='approved'&&last?' '+new Date(last.at).toLocaleDateString('ru-RU'):''}</span>`;
-  let b='';
-  if(p.status==='draft')b=`<button class="btn pri" data-flow="review">На согласование</button>`;
-  else if(p.status==='review')b=isOwner?`<button class="btn" data-flow="draft">Вернуть на доработку</button><button class="btn pri" data-flow="approved">Утвердить</button>`:`<span class="save">Ждёт утверждения</span>`;
-  else if(isOwner)b=`<button class="btn" data-flow="draft">Снять утверждение</button>`;
+ }else if(regOf(region)){
+  const[s,c]=regSt(region);
+  $('#status').innerHTML=`<span class="chip ${c}">${s}</span>`;
+  const own=regOf(region).mgrs.includes(ME.name)?ME.name:'';let b='';
+  if(own&&mst(region,own).st==='draft'&&db)b=`<button class="btn pri" data-fl="${region}|${esc(own)}|${own===regOf(region).head?'review':'head'}">Сдать мой план на проверку</button>`;
   $('#flow').innerHTML=b;
  }
  const miss=CAT.filter(p=>!price(p)&&prodTot(p.id)).length;
  let ban='';
  if(ready&&!db)ban='Откройте страницу по ссылке из своего аккаунта Claude: иначе изменения не сохранятся.';
- else if(ready&&miss)ban=`Цены 2027 ещё не внесены у ${miss} препаратов из плана: суммы по ним пока нулевые. Цены вносятся на вкладке «Препараты и цены».`;
+ else if(ready&&miss&&isOwner)ban=`Цены 2027 ещё не внесены у ${miss} препаратов из плана: суммы по ним пока нулевые. Цены вносятся на вкладке «Препараты и цены».`;
  $('#banner').innerHTML=ban?`<div class="banner">${ban}</div>`:'';
 }
 function renderKpis(){
@@ -317,12 +329,23 @@ const sortedCat=()=>[...CAT].sort((a,b)=>gIdx(a.group)-gIdx(b.group)||(a.extra?1
 const ocTag=o=>o?`<span class="oc ${o==='КНР'?'knr':'rf'}">${o}</span>`:'';
 const tags=p=>ocTag(p.origin)+(p.isNew?`<span class="oc nw">${esc(p.isNew)}</span>`:'')+(p.extra?`<span class="oc ex" title="Нет в каталоге ФМРус">вне каталога</span>`:'');
 
+function vApprove(){
+ const r=region,rg=regOf(r);if(!rg)return '';
+ const rows=rg.mgrs.map(m=>{const x=mst(r,m),st=x.st,h=m===rg.head,own=m===ME.name,b=[];
+  const btn=(t,to,pri)=>b.push(`<button class="btn sm${pri?' pri':''}" data-fl="${r}|${esc(m)}|${to}">${t}</button>`);
+  if(st==='draft'&&(own||isOwner||isHead(r)))btn('Сдать на проверку',h?'review':'head',own);
+  if(st==='head'&&(isHead(r)||isOwner)){btn('Передать на утверждение','review',true);btn('Вернуть на доработку','draft')}
+  if(st==='review'&&isOwner){btn('Утвердить','approved',true);btn('Вернуть на доработку','draft')}
+  if(st==='approved'&&isOwner)btn('Снять утверждение','draft');
+  const t=mgrTot(r,m),[sn,sc]=STATUS[st];
+  return `<tr><td class="l">${esc(m)}${h?' <span class="chip">руководитель</span>':''}</td><td><span class="chip ${sc}">${sn}</span></td><td>${t.l?fmt(t.l)+' л/кг':'<span class="muted">пусто</span>'}<div class="sub">${t.s?mln(t.s):''}</div></td><td class="l"><span class="row" style="gap:6px;flex-wrap:wrap">${b.join('')||'<span class="muted">—</span>'}</span></td></tr>`}).join('');
+ return `<div class="panel" style="margin-bottom:12px"><h3>Согласование плана</h3><table><thead><tr><th class="l">Менеджер</th><th>Статус</th><th>План</th><th class="l">Действие</th></tr></thead><tbody>${rows}</tbody></table><p class="sub" style="margin-top:8px">Порядок: менеджер заполняет и сдаёт руководителю области, руководитель проверяет и передаёт на утверждение, утверждают руководитель отдела, директор и бухгалтер.</p></div>`}
 function vMatrix(){
  const M=curMgrs(),all=region==='all';
  const tools=`<div class="spread"><div class="row"><input id="fq" type="search" placeholder="Найти препарат" value="${esc(filt.q)}" style="width:200px">
   <select id="fg"><option value="">Все группы</option>${GROUPS.map(g=>`<option${g===filt.g?' selected':''}>${g}</option>`).join('')}</select>
   <label class="row muted" style="gap:5px"><input type="checkbox" id="fo"${filt.only?' checked':''}> только с планом</label></div>
-  <span class="save" id="svst">${all?'Вся компания: только просмотр, правки в своей области':locked(region)?'План утверждён: правки закрыты':'Литры сохраняются сами'}</span></div>`;
+  <span class="save" id="svst">${all?'Вся компания: только просмотр, правки в своей области':M.some(({m,r})=>canEditQ(r,m))?'Литры сохраняются сами':'Правки закрыты: план сдан на проверку или утверждён'}</span></div>`;
  let rows='',g0='';
  const q=filt.q.trim().toLowerCase();
  for(const p of sortedCat()){
@@ -332,12 +355,12 @@ function vMatrix(){
   if(p.group!==g0){g0=p.group;rows+=`<tr class="grp" style="--gc:${gCol(g0)}"><td colspan="${M.length+4}">${gIco(g0)}${esc(g0)}</td></tr>`}
   rows+=`<tr><td class="l" style="min-width:210px"><div class="pn">${esc(p.name)}${tags(p)}</div><div class="sub">${esc(p.ai)}</div></td>
   <td>${price(p)?fmt(price(p)):'<span class="muted">—</span>'}<div class="sub">₸/${esc(p.unit)}</div></td>`+
-  M.map(({m,r})=>{const v=lit(r,p.id,m);const dis=all||locked(r)||!db;return `<td><input class="q${v?'':' z'}" inputmode="numeric" data-p="${p.id}" data-m="${esc(m)}" data-r="${r}" value="${v||''}" placeholder=""${dis?' disabled':''}><div class="sub" data-c="${p.id}|${esc(m)}">${v&&price(p)?mln(v*price(p)):''}</div></td>`}).join('')+
+  M.map(({m,r})=>{const v=lit(r,p.id,m);const dis=all||!canEditQ(r,m);return `<td><input class="q${v?'':' z'}" inputmode="numeric" data-p="${p.id}" data-m="${esc(m)}" data-r="${r}" value="${v||''}" placeholder=""${dis?' disabled':''}><div class="sub" data-c="${p.id}|${esc(m)}">${v&&price(p)?mln(v*price(p)):''}</div></td>`}).join('')+
   `<td data-t="${p.id}"><b>${tl?fmt(tl):''}</b><div class="sub">${tl&&price(p)?mln(tl*price(p)):''}</div></td></tr>`;
  }
- const head=`<tr><th class="l">Препарат</th><th>Цена</th>${M.map(({m,r})=>`<th title="${esc(m)}">${esc(short(m))}${all?`<div class="sub" style="text-transform:none">${regOf(r).name}</div>`:''}</th>`).join('')}<th>Итого</th></tr>`;
+ const head=`<tr><th class="l">Препарат</th><th>Цена</th>${M.map(({m,r})=>`<th title="${esc(m)}">${esc(short(m))}<div class="sub" style="text-transform:none">${all?regOf(r).name+' · ':''}${STATUS[mst(r,m).st][0]}</div></th>`).join('')}<th>Итого</th></tr>`;
  const foot=`<tr class="tot"><td class="l">Итого менеджер<div class="sub">цель и выполнение</div></td><td></td>${M.map(({m,r})=>`<td data-f="${esc(m)}">${footCell(r,m)}</td>`).join('')}<td data-f="__all">${footAll()}</td></tr>`;
- return tools+`<div class="tbl"><table><thead>${head}</thead><tbody>${rows||`<tr><td colspan="${M.length+3}" class="l muted">Ничего не найдено</td></tr>`}</tbody><tfoot>${foot}</tfoot></table></div>`;
+ return (all?'':vApprove())+tools+`<div class="tbl"><table><thead>${head}</thead><tbody>${rows||`<tr><td colspan="${M.length+3}" class="l muted">Ничего не найдено</td></tr>`}</tbody><tfoot>${foot}</tfoot></table></div>`;
 }
 function footCell(r,m){const t=mgrTot(r,m),g=+(planOf(r).goals[m])||0,pc=g?Math.round(t.s/g*100):null;
  return `${mln(t.s)}<div class="sub">${fmt(t.l)} л/кг</div><div class="sub ${pc==null?'':pc>=100?'ok':'lo'}">${pc==null?'цель не задана':pc+'% от '+mln(g)}</div>`}
@@ -377,7 +400,7 @@ function vGoals(){
  const all=region==='all';
  let goals='';
  if(all)goals=`<div class="panel"><h3>Цели менеджеров</h3><p class="muted">Выберите область, чтобы задать цели.</p></div>`;
- else{const p=planOf(region),dis=locked(region)||!db;p.goalsL=p.goalsL||{};
+ else{const p=planOf(region),dis=!canGoals(region);p.goalsL=p.goalsL||{};
   const pcx=(f,g)=>g?Math.round(f/g*100):null,pcc=v=>v==null?'muted':v>=100?'ok':'lo',pct=v=>v==null?'—':v+'%';
   let T={g:0,gl:0,ps:0,pl:0,fs:0,fl:0};
   const rows=regOf(region).mgrs.map(m=>{const g=+(p.goals[m])||0,gl=+(p.goalsL[m])||0,t=mgrTot(region,m),f=factOf(m);
@@ -397,8 +420,8 @@ function vGoals(){
   GROUPS.map(g=>{const s=season4(g),sum=s.reduce((a,b)=>a+b,0);return `<tr><td class="l">${g}</td>${s.map((x,k)=>`<td><input class="sin" inputmode="numeric" data-sg="${g}" data-sk="${k}" value="${x}"${sdis?' disabled':''}></td>`).join('')}<td class="${sum===100?'ok':'lo'}">${sum}%</td></tr>`}).join('')+
   `</tbody></table><p class="sub" style="margin-top:8px">Доли общие для всей компании${sdis?'; менять может руководитель отдела':''}. Сумма по строке должна быть 100%.</p></div>`;
  let log='';
- if(!all){const L=(planOf(region).log||[]).slice().reverse();const A={review:'отправил(а) на согласование',approved:'утвердил(а)',draft:'вернул(а) в черновик'};
-  log=`<div class="panel"><h3>История согласования</h3>${L.length?`<ul class="log">${L.map(x=>`<li>${new Date(x.at).toLocaleString('ru-RU',{dateStyle:'short',timeStyle:'short'})} · ${esc(names[x.by]||'Пользователь')} ${A[x.act]||x.act}${x.note?` — ${esc(x.note)}`:''}</li>`).join('')}</ul>`:'<p class="muted">Пока без движения.</p>'}</div>`}
+ if(!all){const L=regOf(region).mgrs.flatMap(m=>(mst(region,m).log||[]).map(x=>({...x,m}))).sort((a,b)=>b.at-a.at);const A={head:'сдал(а) на проверку руководителю',review:'передал(а) на утверждение',approved:'утвердил(а)',draft:'вернул(а) в работу'};
+  log=`<div class="panel"><h3>История согласования</h3>${L.length?`<ul class="log">${L.map(x=>`<li>${new Date(x.at).toLocaleString('ru-RU',{dateStyle:'short',timeStyle:'short'})} · ${esc(names[x.by]||'Пользователь')} ${A[x.act]||x.act} · ${esc(short(x.m))}${x.note?` — ${esc(x.note)}`:''}</li>`).join('')}</ul>`:'<p class="muted">Пока без движения.</p>'}</div>`}
  if(NOQ)return `<div style="display:grid;gap:14px;max-width:760px">${goals}${log}</div>`;
  return `<div class="grid2"><div style="display:grid;gap:14px">${goals}${log}</div>${seas}</div>`;
 }
@@ -427,14 +450,14 @@ const num=s=>{const n=parseFloat(String(s).replace(/\s/g,'').replace(',','.'));r
 document.addEventListener('click',e=>{
  const t=e.target.closest('[data-tab]');if(t){tab=t.dataset.tab;ls('pp_tab',tab);render();return}
  if(e.target.closest('[data-act="reloadDeals"]')){e.preventDefault();DEALS=[];dealsAt=0;render();loadDeals();return}
- const f=e.target.closest('[data-flow]');if(f){flow(f.dataset.flow);return}
+ const f=e.target.closest('[data-fl]');if(f){const[r,m,to]=f.dataset.fl.split('|');flowM(r,m,to);return}
  if(e.target.closest('#xls')){exportXlsx();return}
  const dx=e.target.closest('[data-delx]');if(dx){EXT.extra=(EXT.extra||[]).filter(x=>x.id!==dx.dataset.delx);if(EXT.prices)delete EXT.prices[dx.dataset.delx];buildCat();saveCat();render();return}
  if(e.target.closest('#pdf')){exportPdf();return}
 });
 document.addEventListener('input',e=>{
  const el=e.target;
- if(el.matches('input.q')){const{p,m,r}=el.dataset;const pl=planOf(r);const v=num(el.value);pl.qty[p]=pl.qty[p]||{};if(v)pl.qty[p][m]=v;else delete pl.qty[p][m];if(!Object.keys(pl.qty[p]).length)delete pl.qty[p];el.classList.toggle('z',!v);refreshNums(p,m,r);savePlan(r);return}
+ if(el.matches('input.q')){const{p,m,r}=el.dataset;if(!canEditQ(r,m))return;const pl=planOf(r);const v=num(el.value);pl.qty[p]=pl.qty[p]||{};if(v)pl.qty[p][m]=v;else delete pl.qty[p][m];if(!Object.keys(pl.qty[p]).length)delete pl.qty[p];el.classList.toggle('z',!v);refreshNums(p,m,r);saveQty(r,m);return}
  if(el.id==='fq'){filt.q=el.value;const pos=el.selectionStart;render();const n=$('#fq');n.focus();n.setSelectionRange(pos,pos);return}
 });
 document.addEventListener('change',e=>{
@@ -455,18 +478,17 @@ document.addEventListener('submit',e=>{
  EXT.extra=(EXT.extra||[]).concat({id,name:name+(origin?' ('+origin+')':''),group:fd.get('group'),unit:fd.get('unit'),origin,ai:String(fd.get('ai')||'')});buildCat();saveCat();toast('Позиция добавлена');render();
 });
 function saveCat(){save('catalog/'+season,EXT)}
-async function flow(to){
- const pl=planOf(region);
- if(to==='approved'&&!isOwner)return;
- if(to==='review'){const miss=CAT.filter(p=>!price(p)&&prodTot(p.id)).length;if(miss&&!flow.warned){flow.warned=true;toast(`У ${miss} препаратов нет цены. Нажмите ещё раз, чтобы всё равно отправить.`);return}}
- flow.warned=false;
- pl.status=to;pl.log=(pl.log||[]).concat({at:Date.now(),by:myId,act:to});
- savePlan(region);render();
- toast(to==='review'?'План отправлен на согласование':to==='approved'?'План утверждён':'План возвращён в черновик');
+function flowM(r,m,to){
+ const x=mst(r,m),h=m===regOf(r).head,own=m===ME.name,st=x.st;
+ const ok=(st==='draft'&&(to==='head'||to==='review')&&(own||isOwner||isHead(r)))||(st==='head'&&(to==='review'||to==='draft')&&(isHead(r)||isOwner))||(st==='review'&&(to==='approved'||to==='draft')&&isOwner)||(st==='approved'&&to==='draft'&&isOwner);
+ if(!ok){toast('Это действие вам недоступно');return}
+ x.st=to;x.log=(x.log||[]).concat({at:Date.now(),by:myId,act:to});
+ saveQty(r,m);render();
+ toast(to==='head'?'План сдан руководителю области':to==='review'?'План передан на утверждение':to==='approved'?'План утверждён':'План возвращён в работу');
 }
 
 /* ---------- загрузка ---------- */
-async function loadNames(){if(!user)return;try{const ids=[...new Set(Object.values(PLANS).flatMap(p=>(p.log||[]).map(x=>x.by)).filter(Boolean))];if(!ids.length)return;const ps=await user.profiles(ids);ids.forEach(i=>names[i]=(ps[i]&&ps[i].name)||'');}catch(e){}}
+async function loadNames(){if(!user)return;try{const ids=[...new Set(Object.values(MST).flatMap(o=>Object.values(o).flatMap(p=>(p.log||[]).map(x=>x.by))).filter(Boolean))];if(!ids.length)return;const ps=await user.profiles(ids);ids.forEach(i=>names[i]=(ps[i]&&ps[i].name)||'');}catch(e){}}
 function busyInput(){const a=document.activeElement;return a&&a.closest&&a.closest('#view')&&/INPUT|SELECT/.test(a.tagName)}
 let rt;function schedule(){clearTimeout(rt);rt=setTimeout(()=>{if(busyInput()){schedule();return}render()},200)}
 async function init(){
@@ -474,13 +496,19 @@ async function init(){
  const tm=setTimeout(()=>{if(!ready){ready=true;render()}},10000);
  try{db=await window.claude?.use?.('db')}catch(e){db=null}
  try{user=await window.claude?.use?.('user')}catch(e){user=null}
- if(user){try{isOwner=!!(await user.isOwner());myId=(await user.id())||''}catch(e){}}
+ if(user){try{isOwner=!!(await user.isOwner());myId=(await user.id())||'';ME=await user.me()}catch(e){}}
+ if(!isOwner&&!myRegs().length){document.body.innerHTML='<div style="max-width:420px;margin:80px auto;font:16px -apple-system,sans-serif;text-align:center"><b>Нет доступа</b><p>Вас нет в списке менеджеров плана продаж.</p><p><a href="./">Вернуться в CRM</a></p></div>';return}
+ if(region!=='all'||!isOwner){if(!myRegs().some(r=>r.id===region))region=myRegs()[0].id}
  if(!db){clearTimeout(tm);ready=true;render();return}
- let got=0;const done=()=>{if(++got>=3){clearTimeout(tm);ready=true;loadNames();schedule();loadDeals()}};
+ let got=0;const done=()=>{if(++got>=4){clearTimeout(tm);ready=true;loadNames();schedule();loadDeals()}};
  db.doc('catalog/'+season).onSnapshot(s=>{const d=s.exists?s.data():null;if(!pend['catalog/'+season]){EXT=d?JSON.parse(JSON.stringify(d)):{prices:{},extra:[]};buildCat()}done.c||(done.c=1,done());schedule()},()=>{done.c||(done.c=1,done())});
  db.doc('settings/main').onSnapshot(s=>{if(!pend['settings/main'])SET=s.exists?JSON.parse(JSON.stringify(s.data())):{};done.s||(done.s=1,done());schedule()},()=>{done.s||(done.s=1,done())});
- db.collection('plans').onSnapshot(s=>{s.docs.forEach(d=>{const r=d.id.replace(season+'-','');if(!pend[planPath(r)])PLANS[r]={...emptyPlan(),...JSON.parse(JSON.stringify(d.data()))}});done.p||(done.p=1,done());loadNames();schedule()},()=>{done.p||(done.p=1,done())});
+ db.collection('plans').onSnapshot(s=>{s.docs.forEach(d=>{const r=d.id.replace(season+'-','');if(!regOf(r)||pend[planPath(r)])return;const keep=(PLANS[r]&&PLANS[r].qty)||{};PLANS[r]={...emptyPlan(),...JSON.parse(JSON.stringify(d.data())),qty:keep}});done.p||(done.p=1,done());loadNames();schedule()},()=>{done.p||(done.p=1,done())});
+ db.collection('qty').onSnapshot(q=>{onQty(q);done.q||(done.q=1,done())},()=>{done.q||(done.q=1,done())});
 }
+function onQty(s){const by={};s.docs.forEach(d=>{if(!d.id.startsWith(season+'-'))return;const a=d.id.split('-'),reg=regOf(a[1]);if(!reg)return;const m=reg.mgrs[+a[2]];if(m)by[a[1]+'|'+m]=JSON.parse(JSON.stringify(d.data()))});
+ for(const reg of REGIONS)for(const m of reg.mgrs){if(pend[qPath(reg.id,m)])continue;setMgrQty(reg.id,m,by[reg.id+'|'+m])}
+ loadNames();schedule()}
 init();
 
 /* ---------- выгрузка ---------- */
@@ -492,7 +520,7 @@ async function deliver(blob,filename){
 }
 const regTitle=()=>region==='all'?'Вся компания':regOf(region).name+' ('+regOf(region).city+')';
 const fileBase=()=>'План продаж '+season+' — '+(region==='all'?'вся компания':regOf(region).name);
-const stText=()=>region==='all'?REGIONS.map(r=>r.name+': '+STATUS[planOf(r.id).status][0].toLowerCase()).join('; '):STATUS[planOf(region).status][0];
+const stText=()=>region==='all'?REGIONS.map(r=>r.name+': '+regSt(r.id)[0].toLowerCase()).join('; '):regSt(region)[0];
 
 async function exportXlsx(){
  const b=$('#xls');b.disabled=true;b.textContent='Готовлю…';
