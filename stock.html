@@ -431,15 +431,15 @@ function ctrRows(list,withMgr){
 const ctrHead=(ed,first)=>`<tr><th>${first}</th><th class="n">ДЗ на начало</th><th class="n">Оплачено</th><th class="n">% погашено</th><th class="n">Остаток ДЗ</th><th class="n">Просрочено</th><th class="n">Срок погашения</th><th class="n">Предоплата</th>${ed?'<th></th>':''}</tr>`;
 function dzTable(){
   if(S.dzView==='mgr'){
-    const ms=D.managers.map(mgrStat).sort((a,b)=>b.dz-a.dz);
-    const T={real:sum(ms,x=>x.realized),paid:sum(ms,x=>x.paid),dz:sum(ms,x=>x.dz),over:sum(ms,x=>x.over),n:sum(ms,x=>x.n)};
+    const all=D.managers.map(mgrStat),ms=all.filter(x=>!x.m.fired).sort((a,b)=>b.dz-a.dz),fr=all.filter(x=>x.m.fired);
+    const T={real:sum(all,x=>x.realized),paid:sum(all,x=>x.paid),dz:sum(all,x=>x.dz),over:sum(all,x=>x.over),n:sum(all,x=>x.n)};
     const body=ms.map(x=>{const open=S.dzOpen.has(x.m.name),cs=D.contractors.filter(c=>c.manager===x.m.name);
       let h=`<tr class="r" data-act="dzopen" data-m="${esc(x.m.name)}"><td><span class="chev">${open?'▾':'▸'}</span><b>${esc(x.m.name)}</b><span class="tag">${esc(x.m.branch)}</span></td>
       <td class="n">${fmt(x.realized,0)}</td><td class="n">${fmt(x.paid,0)}</td><td class="n">${pctCell(x.pct)}</td>
       <td class="n"><b>${fmt(x.dz,0)}</b></td><td class="n">${x.over?`<span class="neg">${fmt(x.over,0)}</span>`:'<span class="muted">—</span>'}</td><td class="n">${x.n}</td>
       ${EDIT?`<td class="n"><button class="ib" title="Изменить реализацию" aria-label="Изменить реализацию ${esc(x.m.name)}" data-act="edit-mgr" data-m="${esc(x.m.name)}">✎</button></td>`:''}</tr>`;
       if(open)h+=`<tr class="sub"><td colspan="${EDIT?8:7}" style="padding-left:12px">${cs.length?`<table class="mini" style="min-width:760px"><thead>${ctrHead(false,'Контрагент')}</thead><tbody>${ctrRows(cs,false)}</tbody></table>`:'<span class="muted">Контрагентов с долгом нет</span>'}</td></tr>`;
-      return h;}).join('');
+      return h;}).join('')+(fr.length?`<tr><td><b>Бывшие менеджеры</b><span class="tag">не работают</span></td><td class="n">${fmt(sum(fr,x=>x.realized),0)}</td><td class="n">${fmt(sum(fr,x=>x.paid),0)}</td><td class="n">${pctCell(sum(fr,x=>x.realized)>0?sum(fr,x=>x.paid)/sum(fr,x=>x.realized)*100:null)}</td><td class="n"><b>${fmt(sum(fr,x=>x.dz),0)}</b></td><td class="n">${sum(fr,x=>x.over)?fmt(sum(fr,x=>x.over),0):'<span class="muted">—</span>'}</td><td class="n">${sum(fr,x=>x.n)}</td>${EDIT?'<td></td>':''}</tr>`:'');
     $('#tbl').innerHTML=`<div class="tw"><table><thead><tr><th>Менеджер</th><th class="n">Реализовано</th><th class="n">Оплачено</th><th class="n">% сбора</th><th class="n">Остаток ДЗ</th><th class="n">Просрочено</th><th class="n">Контрагентов с ДЗ</th>${EDIT?'<th></th>':''}</tr></thead><tbody>${body||'<tr><td colspan="8" class="muted" style="padding:26px;text-align:center">Данных пока нет</td></tr>'}</tbody>
     <tfoot><tr><td>Итого</td><td class="n">${fmt(T.real,0)}</td><td class="n">${fmt(T.paid,0)}</td><td class="n">${pctCell(T.real>0?T.paid/T.real*100:null)}</td><td class="n">${fmt(T.dz,0)}</td><td class="n">${fmt(T.over,0)}</td><td class="n">${T.n}</td>${EDIT?'<td></td>':''}</tr></tfoot></table></div>`;
     return;}
@@ -483,7 +483,7 @@ function renderDrawer(){
     body=`<h2>${d.id?'Изменить контрагента':'Новый контрагент'}</h2>
     <label>Контрагент<input data-f="name" value="${esc(c.name)}" autocomplete="off"></label>
     <div class="g2"><label>Филиал<select data-f="branch">${WH.map(b=>`<option${c.branch===b?' selected':''}>${b}</option>`).join('')}</select></label>
-    <label>Менеджер<select data-f="manager">${D.managers.map(m=>`<option${c.manager===m.name?' selected':''}>${esc(m.name)}</option>`).join('')}</select></label>
+    <label>Менеджер<select data-f="manager">${D.managers.filter(m=>!m.fired||c.manager===m.name).map(m=>`<option${c.manager===m.name?' selected':''}>${esc(m.name)}</option>`).join('')}</select></label>
     <label>ДЗ на начало, ₸<input data-f="start" inputmode="decimal" value="${esc(c.start)}"></label>
     <label>Оплачено, ₸<input data-f="paid" inputmode="decimal" value="${esc(c.paid)}"></label>
     <label>Просрочено, ₸<input data-f="overdue" inputmode="decimal" value="${esc(c.overdue)}"></label>
@@ -778,7 +778,7 @@ async function buildDzXlsx(){
   mc.forEach((c,i)=>{const x=mh.getCell(i+1);x.value=c[0];x.font=font({bold:true,color:{argb:'FFFFFFFF'}});x.fill={type:'pattern',pattern:'solid',fgColor:{argb:BORD}};x.alignment={horizontal:i<2?'left':'center',vertical:'middle',wrapText:true};x.border=box});
   const K=col=>`'Контрагенты'!$${col}$${C0}:$${col}$${C1}`;
   ms.forEach(({m,st},i)=>{const r=M0+i,row=wm.getRow(r);
-    row.getCell(1).value=m.name;row.getCell(2).value=m.branch;row.getCell(3).value=m.realized;
+    row.getCell(1).value=m.name+(m.fired?' (не работает)':'');row.getCell(2).value=m.branch;row.getCell(3).value=m.realized;
     row.getCell(4).value={formula:`SUMIFS(${K('G')},${K('B')},A${r})`,result:st.dz};
     row.getCell(5).value={formula:`C${r}-D${r}`,result:st.paid};
     row.getCell(6).value={formula:`IF(C${r}>0,E${r}/C${r},"")`,result:st.pct==null?'':st.pct/100};
