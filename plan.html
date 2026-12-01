@@ -98,6 +98,7 @@ const user={async id(){await ensureLogin();return prof.old_uid},async isOwner(){
 const downloads={async save({filename,data}){if(!(data instanceof Blob)){const x=(filename.split('.').pop()||'').toLowerCase();data=new Blob([data],{type:x==='html'?'text/html;charset=utf-8':x==='xlsx'?'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':x==='pdf'?'application/pdf':x==='csv'?'text/csv;charset=utf-8':'application/octet-stream'})}const a=document.createElement('a');a.href=URL.createObjectURL(data);a.download=filename;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},2000)}};
 window.claude={use:async n=>{if(n==='db'){await ensureLogin();return db}if(n==='user'){await ensureLogin();return user}if(n==='downloads')return downloads;return null}};
 window.__sbLogout=()=>{lsSet(SK,null);location.reload()};
+window.__sbDeals=async()=>{await ensureLogin();const r=await rest('docs?coll=like.mgr/*/deals&select=data');const a=await r.json();return a.map(x=>x.data||{})};
 })();
 </script>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -234,7 +235,12 @@ let CAT=[],EXT={prices:{},extra:[]},SET={},PLANS={},names={};
 function buildCat(){CAT=CATALOG_SRC.map(c=>({id:c.k,name:c.name,group:c.group,ai:c.ai,unit:c.unit,origin:c.origin,isNew:c.new,price:(EXT.prices||{})[c.k]||null})).concat((EXT.extra||[]).map(x=>({...x,extra:true,price:(EXT.prices||{})[x.id]||null})))}
 buildCat();
 let filt={q:'',g:'',only:ls('pp_only')==='1'};
-const emptyPlan=()=>({status:'draft',qty:{},goals:{},log:[]});
+const emptyPlan=()=>({status:'draft',qty:{},goals:{},goalsL:{},log:[]});
+/* Факт: сделки со стадией «Отгрузка» или «Оплачено», дата отгрузки в году сезона. */
+let DEALS=[],dealsAt=0;
+async function loadDeals(){try{if(window.__sbDeals){DEALS=await window.__sbDeals();dealsAt=Date.now();render()}}catch(e){}}
+function factOf(m){let s=0,l=0,n=0;for(const d of DEALS){if(d.manager!==m||!['ship','paid'].includes(d.stage))continue;if(String(d.shipDate||'').slice(0,4)!==season)continue;n++;
+ const it=Array.isArray(d.items)?d.items:[];let ds=0;for(const x of it){const q=+x.qty||0;l+=q;ds+=q*(+x.price||0)}s+=ds||(+d.amount||0)}return {s,l,n}}
 const planOf=r=>PLANS[r]||(PLANS[r]=emptyPlan());
 const regOf=id=>REGIONS.find(r=>r.id===id);
 const curRegs=()=>region==='all'?REGIONS:[regOf(region)];
@@ -371,11 +377,21 @@ function vGoals(){
  const all=region==='all';
  let goals='';
  if(all)goals=`<div class="panel"><h3>Цели менеджеров</h3><p class="muted">Выберите область, чтобы задать цели.</p></div>`;
- else{const p=planOf(region),dis=locked(region)||!db;
-  goals=`<div class="panel"><h3>Цели менеджеров, ₸ с НДС</h3><table><thead><tr><th class="l">Менеджер</th><th>Цель</th><th>Собрано</th><th>%</th></tr></thead><tbody>`+
-  regOf(region).mgrs.map(m=>{const g=+(p.goals[m])||0,t=mgrTot(region,m).s,pc=g?Math.round(t/g*100):null;
-   return `<tr><td class="l">${esc(m)}${m===regOf(region).head?' <span class="chip">глава</span>':''}</td><td><input class="pr" style="width:140px" inputmode="numeric" data-goal="${esc(m)}" value="${g?fmt(g):''}" placeholder="не задана"${dis?' disabled':''}></td><td>${mln(t)}</td><td class="${pc==null?'muted':pc>=100?'ok':'lo'}">${pc==null?'—':pc+'%'}</td></tr>`}).join('')+
-  `</tbody></table><p class="sub" style="margin-top:8px">Цель ставит руководитель, менеджер раскладывает её по препаратам на вкладке «По препаратам».</p></div>`}
+ else{const p=planOf(region),dis=locked(region)||!db;p.goalsL=p.goalsL||{};
+  const pcx=(f,g)=>g?Math.round(f/g*100):null,pcc=v=>v==null?'muted':v>=100?'ok':'lo',pct=v=>v==null?'—':v+'%';
+  let T={g:0,gl:0,ps:0,pl:0,fs:0,fl:0};
+  const rows=regOf(region).mgrs.map(m=>{const g=+(p.goals[m])||0,gl=+(p.goalsL[m])||0,t=mgrTot(region,m),f=factOf(m);
+   T.g+=g;T.gl+=gl;T.ps+=t.s;T.pl+=t.l;T.fs+=f.s;T.fl+=f.l;
+   const vs=pcx(f.s,g),vl=pcx(f.l,gl);
+   return `<tr><td class="l">${esc(m)}${m===regOf(region).head?' <span class="chip">глава</span>':''}</td>
+   <td><input class="pr" style="width:120px" inputmode="numeric" data-goal="${esc(m)}" value="${g?fmt(g):''}" placeholder="₸"${dis?' disabled':''}><div style="height:4px"></div><input class="pr" style="width:120px" inputmode="numeric" data-goall="${esc(m)}" value="${gl?fmt(gl):''}" placeholder="л/кг"${dis?' disabled':''}></td>
+   <td>${mln(t.s)}<div class="sub">${fmt(t.l)} л/кг</div></td>
+   <td>${f.n?mln(f.s):'<span class="muted">—</span>'}<div class="sub">${f.n?fmt(f.l)+' л/кг':''}</div></td>
+   <td><span class="${pcc(vs)}">${pct(vs)}</span><div class="sub ${pcc(vl)}">${pct(vl)}</div></td></tr>`}).join('');
+  const ts=pcx(T.fs,T.g),tl=pcx(T.fl,T.gl);
+  goals=`<div class="panel"><h3>Цели менеджеров: деньги и литры</h3><table><thead><tr><th class="l">Менеджер</th><th>Цель<div class="sub">₸ с НДС / л·кг</div></th><th>План<div class="sub">по препаратам</div></th><th>Факт<div class="sub">отгружено</div></th><th>Выполнение<div class="sub">₸ / л·кг</div></th></tr></thead><tbody>${rows}</tbody>
+  <tfoot><tr class="tot"><td class="l"><b>Область</b></td><td>${T.g?mln(T.g):'—'}<div class="sub">${T.gl?fmt(T.gl)+' л/кг':'—'}</div></td><td>${mln(T.ps)}<div class="sub">${fmt(T.pl)} л/кг</div></td><td>${mln(T.fs)}<div class="sub">${fmt(T.fl)} л/кг</div></td><td><span class="${pcc(ts)}">${pct(ts)}</span><div class="sub ${pcc(tl)}">${pct(tl)}</div></td></tr></tfoot></table>
+  <p class="sub" style="margin-top:8px">Цель ставит руководитель в тенге и в литрах (килограммах), менеджер раскладывает её по препаратам на вкладке «По препаратам». Факт — сделки в CRM со стадией «Отгрузка» или «Оплачено» и датой отгрузки в ${season} году.${dealsAt?' Обновлено '+new Date(dealsAt).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'})+'.':' Загружается…'} <a href="#" data-act="reloadDeals">Обновить</a></p></div>`}
  const sdis=!db||!isOwner;
  const seas=`<div class="panel"><h3>Сезонность по группам, % по кварталам</h3><table><thead><tr><th class="l">Группа</th><th>1 кв</th><th>2 кв</th><th>3 кв</th><th>4 кв</th><th>Σ</th></tr></thead><tbody>`+
   GROUPS.map(g=>{const s=season4(g),sum=s.reduce((a,b)=>a+b,0);return `<tr><td class="l">${g}</td>${s.map((x,k)=>`<td><input class="sin" inputmode="numeric" data-sg="${g}" data-sk="${k}" value="${x}"${sdis?' disabled':''}></td>`).join('')}<td class="${sum===100?'ok':'lo'}">${sum}%</td></tr>`}).join('')+
@@ -410,6 +426,7 @@ const planUses=id=>Object.values(PLANS).some(p=>p.qty&&p.qty[id]&&Object.keys(p.
 const num=s=>{const n=parseFloat(String(s).replace(/\s/g,'').replace(',','.'));return isNaN(n)||n<0?0:n};
 document.addEventListener('click',e=>{
  const t=e.target.closest('[data-tab]');if(t){tab=t.dataset.tab;ls('pp_tab',tab);render();return}
+ if(e.target.closest('[data-act="reloadDeals"]')){e.preventDefault();DEALS=[];dealsAt=0;render();loadDeals();return}
  const f=e.target.closest('[data-flow]');if(f){flow(f.dataset.flow);return}
  if(e.target.closest('#xls')){exportXlsx();return}
  const dx=e.target.closest('[data-delx]');if(dx){EXT.extra=(EXT.extra||[]).filter(x=>x.id!==dx.dataset.delx);if(EXT.prices)delete EXT.prices[dx.dataset.delx];buildCat();saveCat();render();return}
@@ -425,6 +442,7 @@ document.addEventListener('change',e=>{
  if(el.id==='region'){region=el.value;ls('pp_region',region);render();return}
  if(el.id==='fg'){filt.g=el.value;render();return}
  if(el.id==='fo'){filt.only=el.checked;ls('pp_only',filt.only?'1':'0');render();return}
+ if(el.dataset.goall){const pl=planOf(region);pl.goalsL=pl.goalsL||{};const v=num(el.value);if(v)pl.goalsL[el.dataset.goall]=v;else delete pl.goalsL[el.dataset.goall];savePlan(region);render();return}
  if(el.dataset.goal){const pl=planOf(region);const v=num(el.value);if(v)pl.goals[el.dataset.goal]=v;else delete pl.goals[el.dataset.goal];savePlan(region);render();return}
  if(el.dataset.sg){const g=el.dataset.sg,k=+el.dataset.sk;SET.season=SET.season||{};const s=[...season4(g)];s[k]=Math.min(100,Math.round(num(el.value)));SET.season[g]=s;save('settings/main',SET);render();return}
  if(el.dataset.price){const id=el.dataset.price,v=num(el.value);EXT.prices=EXT.prices||{};if(v)EXT.prices[id]=v;else delete EXT.prices[id];buildCat();saveCat();render();return}
@@ -458,7 +476,7 @@ async function init(){
  try{user=await window.claude?.use?.('user')}catch(e){user=null}
  if(user){try{isOwner=!!(await user.isOwner());myId=(await user.id())||''}catch(e){}}
  if(!db){clearTimeout(tm);ready=true;render();return}
- let got=0;const done=()=>{if(++got>=3){clearTimeout(tm);ready=true;loadNames();schedule()}};
+ let got=0;const done=()=>{if(++got>=3){clearTimeout(tm);ready=true;loadNames();schedule();loadDeals()}};
  db.doc('catalog/'+season).onSnapshot(s=>{const d=s.exists?s.data():null;if(!pend['catalog/'+season]){EXT=d?JSON.parse(JSON.stringify(d)):{prices:{},extra:[]};buildCat()}done.c||(done.c=1,done());schedule()},()=>{done.c||(done.c=1,done())});
  db.doc('settings/main').onSnapshot(s=>{if(!pend['settings/main'])SET=s.exists?JSON.parse(JSON.stringify(s.data())):{};done.s||(done.s=1,done());schedule()},()=>{done.s||(done.s=1,done())});
  db.collection('plans').onSnapshot(s=>{s.docs.forEach(d=>{const r=d.id.replace(season+'-','');if(!pend[planPath(r)])PLANS[r]={...emptyPlan(),...JSON.parse(JSON.stringify(d.data()))}});done.p||(done.p=1,done());loadNames();schedule()},()=>{done.p||(done.p=1,done())});
