@@ -399,28 +399,29 @@ function vQuarters(){
 function vGoals(){
  const all=region==='all';
  let goals='';
- if(all)goals=`<div class="panel"><h3>Цели менеджеров</h3><p class="muted">Выберите область, чтобы задать цели.</p></div>`;
- else{const p=planOf(region),dis=!canGoals(region);p.goalsL=p.goalsL||{};
+ {const RS=curRegs();
   const pcx=(f,g)=>g?Math.round(f/g*100):null,pcc=v=>v==null?'muted':v>=100?'ok':'lo',pct=v=>v==null?'—':v+'%';
   let T={g:0,gl:0,ps:0,pl:0,fs:0,fl:0};
-  const rows=regOf(region).mgrs.map(m=>{const g=+(p.goals[m])||0,gl=+(p.goalsL[m])||0,t=mgrTot(region,m),f=factOf(m);
+  const rows=RS.map(rg=>{const r=rg.id,p=planOf(r),dis=!canGoals(r);p.goalsL=p.goalsL||{};
+   const body=rg.mgrs.map(m=>{const g=+(p.goals[m])||0,gl=+(p.goalsL[m])||0,t=mgrTot(r,m),f=factOf(m);
    T.g+=g;T.gl+=gl;T.ps+=t.s;T.pl+=t.l;T.fs+=f.s;T.fl+=f.l;
    const vs=pcx(f.s,g),vl=pcx(f.l,gl);
-   return `<tr><td class="l">${esc(m)}${m===regOf(region).head?' <span class="chip">глава</span>':''}</td>
-   <td><input class="pr" style="width:120px" inputmode="numeric" data-goal="${esc(m)}" value="${g?fmt(g):''}" placeholder="₸"${dis?' disabled':''}><div style="height:4px"></div><input class="pr" style="width:120px" inputmode="numeric" data-goall="${esc(m)}" value="${gl?fmt(gl):''}" placeholder="л/кг"${dis?' disabled':''}></td>
+   return `<tr><td class="l">${esc(m)}${m===rg.head?' <span class="chip">руководитель</span>':''}</td>
+   <td><input class="pr" style="width:120px" inputmode="numeric" data-goal="${esc(m)}" data-r="${r}" value="${g?fmt(g):''}" placeholder="₸"${dis?' disabled':''}><div style="height:4px"></div><input class="pr" style="width:120px" inputmode="numeric" data-goall="${esc(m)}" data-r="${r}" value="${gl?fmt(gl):''}" placeholder="л/кг"${dis?' disabled':''}></td>
    <td>${mln(t.s)}<div class="sub">${fmt(t.l)} л/кг</div></td>
    <td>${f.n?mln(f.s):'<span class="muted">—</span>'}<div class="sub">${f.n?fmt(f.l)+' л/кг':''}</div></td>
    <td><span class="${pcc(vs)}">${pct(vs)}</span><div class="sub ${pcc(vl)}">${pct(vl)}</div></td></tr>`}).join('');
+   return (all?`<tr class="grp"><td colspan="5">${esc(rg.name)} (${esc(rg.city)})</td></tr>`:'')+body}).join('');
   const ts=pcx(T.fs,T.g),tl=pcx(T.fl,T.gl);
   goals=`<div class="panel"><h3>Цели менеджеров: деньги и литры</h3><table><thead><tr><th class="l">Менеджер</th><th>Цель<div class="sub">₸ с НДС / л·кг</div></th><th>План<div class="sub">по препаратам</div></th><th>Факт<div class="sub">отгружено</div></th><th>Выполнение<div class="sub">₸ / л·кг</div></th></tr></thead><tbody>${rows}</tbody>
-  <tfoot><tr class="tot"><td class="l"><b>Область</b></td><td>${T.g?mln(T.g):'—'}<div class="sub">${T.gl?fmt(T.gl)+' л/кг':'—'}</div></td><td>${mln(T.ps)}<div class="sub">${fmt(T.pl)} л/кг</div></td><td>${mln(T.fs)}<div class="sub">${fmt(T.fl)} л/кг</div></td><td><span class="${pcc(ts)}">${pct(ts)}</span><div class="sub ${pcc(tl)}">${pct(tl)}</div></td></tr></tfoot></table>
+  <tfoot><tr class="tot"><td class="l"><b>${all?'Вся компания':'Область'}</b></td><td>${T.g?mln(T.g):'—'}<div class="sub">${T.gl?fmt(T.gl)+' л/кг':'—'}</div></td><td>${mln(T.ps)}<div class="sub">${fmt(T.pl)} л/кг</div></td><td>${mln(T.fs)}<div class="sub">${fmt(T.fl)} л/кг</div></td><td><span class="${pcc(ts)}">${pct(ts)}</span><div class="sub ${pcc(tl)}">${pct(tl)}</div></td></tr></tfoot></table>
   <p class="sub" style="margin-top:8px">Цель ставит руководитель в тенге и в литрах (килограммах), менеджер раскладывает её по препаратам на вкладке «По препаратам». Факт — сделки в CRM со стадией «Отгрузка» или «Оплачено» и датой отгрузки в ${season} году.${dealsAt?' Обновлено '+new Date(dealsAt).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'})+'.':' Загружается…'} <a href="#" data-act="reloadDeals">Обновить</a></p></div>`}
  const sdis=!db||!isOwner;
  const seas=`<div class="panel"><h3>Сезонность по группам, % по кварталам</h3><table><thead><tr><th class="l">Группа</th><th>1 кв</th><th>2 кв</th><th>3 кв</th><th>4 кв</th><th>Σ</th></tr></thead><tbody>`+
   GROUPS.map(g=>{const s=season4(g),sum=s.reduce((a,b)=>a+b,0);return `<tr><td class="l">${g}</td>${s.map((x,k)=>`<td><input class="sin" inputmode="numeric" data-sg="${g}" data-sk="${k}" value="${x}"${sdis?' disabled':''}></td>`).join('')}<td class="${sum===100?'ok':'lo'}">${sum}%</td></tr>`}).join('')+
   `</tbody></table><p class="sub" style="margin-top:8px">Доли общие для всей компании${sdis?'; менять может руководитель отдела':''}. Сумма по строке должна быть 100%.</p></div>`;
  let log='';
- if(!all){const L=regOf(region).mgrs.flatMap(m=>(mst(region,m).log||[]).map(x=>({...x,m}))).sort((a,b)=>b.at-a.at);const A={head:'сдал(а) на проверку руководителю',review:'передал(а) на утверждение',approved:'утвердил(а)',draft:'вернул(а) в работу'};
+ {const L=curRegs().flatMap(rg=>rg.mgrs.flatMap(m=>(mst(rg.id,m).log||[]).map(x=>({...x,m})))).sort((a,b)=>b.at-a.at);const A={head:'сдал(а) на проверку руководителю',review:'передал(а) на утверждение',approved:'утвердил(а)',draft:'вернул(а) в работу'};
   log=`<div class="panel"><h3>История согласования</h3>${L.length?`<ul class="log">${L.map(x=>`<li>${new Date(x.at).toLocaleString('ru-RU',{dateStyle:'short',timeStyle:'short'})} · ${esc(names[x.by]||'Пользователь')} ${A[x.act]||x.act} · ${esc(short(x.m))}${x.note?` — ${esc(x.note)}`:''}</li>`).join('')}</ul>`:'<p class="muted">Пока без движения.</p>'}</div>`}
  if(NOQ)return `<div style="display:grid;gap:14px;max-width:760px">${goals}${log}</div>`;
  return `<div class="grid2"><div style="display:grid;gap:14px">${goals}${log}</div>${seas}</div>`;
@@ -465,8 +466,8 @@ document.addEventListener('change',e=>{
  if(el.id==='region'){region=el.value;ls('pp_region',region);render();return}
  if(el.id==='fg'){filt.g=el.value;render();return}
  if(el.id==='fo'){filt.only=el.checked;ls('pp_only',filt.only?'1':'0');render();return}
- if(el.dataset.goall){const pl=planOf(region);pl.goalsL=pl.goalsL||{};const v=num(el.value);if(v)pl.goalsL[el.dataset.goall]=v;else delete pl.goalsL[el.dataset.goall];savePlan(region);render();return}
- if(el.dataset.goal){const pl=planOf(region);const v=num(el.value);if(v)pl.goals[el.dataset.goal]=v;else delete pl.goals[el.dataset.goal];savePlan(region);render();return}
+ if(el.dataset.goall){const rr=el.dataset.r||region;if(!canGoals(rr))return;const pl=planOf(rr);pl.goalsL=pl.goalsL||{};const v=num(el.value);if(v)pl.goalsL[el.dataset.goall]=v;else delete pl.goalsL[el.dataset.goall];savePlan(rr);render();return}
+ if(el.dataset.goal){const rr=el.dataset.r||region;if(!canGoals(rr))return;const pl=planOf(rr);const v=num(el.value);if(v)pl.goals[el.dataset.goal]=v;else delete pl.goals[el.dataset.goal];savePlan(rr);render();return}
  if(el.dataset.sg){const g=el.dataset.sg,k=+el.dataset.sk;SET.season=SET.season||{};const s=[...season4(g)];s[k]=Math.min(100,Math.round(num(el.value)));SET.season[g]=s;save('settings/main',SET);render();return}
  if(el.dataset.price){const id=el.dataset.price,v=num(el.value);EXT.prices=EXT.prices||{};if(v)EXT.prices[id]=v;else delete EXT.prices[id];buildCat();saveCat();render();return}
 });
