@@ -288,7 +288,7 @@ form.f{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 
   <div id="banner" class="banner" hidden></div>
 
-  <nav class="vtabs" id="vtabs"><button type="button" class="vtab on" data-v="sheet">Путевой лист</button><button type="button" class="vtab" data-v="req">Заявка на топливо</button><button type="button" class="vtab adm-only" data-v="sum">Сводка заявок</button></nav>
+  <nav class="vtabs" id="vtabs"><button type="button" class="vtab on" data-v="sheet">Путевой лист</button><button type="button" class="vtab" data-v="req">Заявка на топливо</button><button type="button" class="vtab adm-only" data-v="sum">Сводка заявок</button><button type="button" class="vtab adm-only" data-v="ssum">Сводка листов</button></nav>
   <div id="reqView" hidden style="display:flex;flex-direction:column;gap:14px"></div>
 
   <div class="bar">
@@ -411,6 +411,7 @@ function normSheet(d, driverId, month) {
     norm: num(d.norm), fuelStart: num(d.fuelStart),
     status: ['draft', 'submitted', 'approved'].includes(d.status) ? d.status : 'draft',
     submittedAt: d.submittedAt || null,
+    returnNote: d.returnNote || '', returnedAt: d.returnedAt || null, decidedAt: d.decidedAt || null,
     trips: (Array.isArray(d.trips) ? d.trips : []).map(t => routeFix({id: String(t.id || uid()), date: t.date || '', route: t.route || '', from: t.from, via: t.via, to: t.to, purpose: t.purpose || '', odoStart: num(t.odoStart), odoEnd: num(t.odoEnd)})),
     fills: (Array.isArray(d.fills) ? d.fills : []).map(f => ({id: String(f.id || uid()), date: f.date || '', liters: num(f.liters), note: f.note || ''}))
   };
@@ -440,7 +441,14 @@ function onDrivers() {
   }
   $('#driverEdit').disabled = !want;
   setTimeout(rqDot, 300);
-  if (location.hash === '#req' && !onDrivers.hashDone) { onDrivers.hashDone = true; setTimeout(() => setView('req'), 200); }
+  if (!onDrivers.hashDone && location.hash) {
+    const h = location.hash.slice(1), mo = /^open=(.+)_(\d{4}-\d{2})$/.exec(h);
+    if (h === 'req') { onDrivers.hashDone = true; setTimeout(() => setView('req'), 200); }
+    else if (h === 'ssum' && isAdm()) { onDrivers.hashDone = true; setTimeout(() => setView('ssum'), 200); }
+    else if (mo && S.drivers.some(d => d.id === mo[1])) { onDrivers.hashDone = true; want = mo[1]; if (S.month !== mo[2]) { S.month = mo[2]; S.driverId = null; } }
+    if (onDrivers.hashDone) try { history.replaceState(null, '', location.pathname); } catch (e) {}
+  }
+  setTimeout(shDot, 400);
   if (want !== S.driverId) { S.driverId = want; openSheet(); }
   else if (S.sheet) {
     const d = driver();
@@ -618,6 +626,8 @@ function recalc() {
     msg.textContent = txt; msg.hidden = !txt; msg.classList.toggle('w', !r.errs.length);
   });
   const list = A.list.slice();
+  if (sh.status === 'draft' && sh.returnNote) list.unshift({k: 'warn', t: 'На доработку', m: 'Руководитель вернул лист: ' + sh.returnNote + '. Исправьте и сдайте снова.'});
+  else if (sh.status === 'draft' && sh.returnedAt) list.unshift({k: 'warn', t: 'На доработку', m: 'Руководитель вернул лист на доработку. Исправьте и сдайте снова.'});
   if (S.showMissing && A.missing) list.unshift({k: 'bad', t: 'Не заполнено', m: 'Заполните отмеченные поля: ' + A.missing + ' ' + plural(A.missing, 'строка', 'строки', 'строк') + '.'});
   const box = $('#issues');
   box.hidden = !list.length;
@@ -643,8 +653,11 @@ function addFill() {
   if (sh.fills.length === 1) renderFills(); else $('#fills').insertAdjacentHTML('beforeend', fillRow(f));
   recalc(); const el = document.getElementById('f-' + f.id + '-lit'); if (el) el.focus();
 }
-function setStatus(st) {
+function setStatus(st, extra) {
   S.sheet.status = st; S.sheet.submittedAt = st === 'submitted' ? new Date().toISOString() : (st === 'draft' ? null : S.sheet.submittedAt);
+  if (st === 'submitted') { S.sheet.returnNote = ''; S.sheet.returnedAt = null; }
+  if (st === 'approved') S.sheet.decidedAt = Date.now();
+  if (extra) Object.assign(S.sheet, extra);
   S.showMissing = false; touch(); saveNow(); renderSheet();
 }
 document.addEventListener('input', e => {
@@ -682,7 +695,7 @@ document.addEventListener('click', e => {
   }
   if ((act === 'approve' || act === 'reopen') && !isAdm()) return;
   if (act === 'approve') { setStatus('approved'); toast('Лист принят.'); return; }
-  if (act === 'reopen') { setStatus('draft'); toast('Лист открыт для правок.'); return; }
+  if (act === 'reopen') { if (S.sheet.status === 'submitted') { shReturnForm(sheetKey()); return; } setStatus('draft'); toast('Лист открыт для правок.'); return; }
   if (act === 'doc') return showDoc();
   if (act === 'xlsx') return saveXlsx();
   if (act === 'html') return saveHtml();
@@ -872,8 +885,8 @@ function setView(v) {
   document.querySelectorAll('#vtabs .vtab').forEach(b => b.classList.toggle('on', b.dataset.v === v));
   const sheet = v === 'sheet';
   document.querySelector('.bar').hidden = !sheet; $('#main').hidden = !sheet; $('#reqView').hidden = sheet;
-  $('#driverSel').disabled = v === 'sum' || (!isAdm() && S.drivers.length < 2);
-  if (v === 'req') rqOpen(); else if (v === 'sum') rqSummary();
+  $('#driverSel').disabled = v === 'sum' || v === 'ssum' || (!isAdm() && S.drivers.length < 2);
+  if (v === 'req') rqOpen(); else if (v === 'sum') rqSummary(); else if (v === 'ssum') shSummary();
 }
 async function rqLoadAll(filterDid) {
   if (!S.db) return [];
@@ -1007,6 +1020,75 @@ document.addEventListener('click', e => {
   else if (a === 'xlsx') rqXlsx().catch(() => toast('Не удалось собрать Excel.'));
 });
 $('#driverSel').addEventListener('change', () => { if (RQ.view === 'req') rqOpen(); });
+/* ---------- сводка путевых листов (руководство): кто сдал, принять / вернуть на доработку ---------- */
+const SH = {month: (() => { const t = todayStr(); return +t.slice(8, 10) <= 10 ? shiftMonth(t.slice(0, 7), -1) : t.slice(0, 7); })(), all: [], busy: false};
+const SHST = {none: ['Не начат', ''], draft: ['Заполняется', ''], ret: ['На доработке', 'bad'], submitted: ['Сдан, ждёт проверки', 'warn'], approved: ['Принят', 'good']};
+const shState = r => !r ? 'none' : r.status === 'draft' && (r.returnNote || r.returnedAt) ? 'ret' : (SHST[r.status] ? r.status : 'draft');
+async function shLoadAll() {
+  if (!S.db) return [];
+  try { const sn = await S.db.collection('sheets').get(); return sn.docs.map(d => { const did = d.id.replace(/_\d{4}-\d{2}$/, ''), m = d.id.slice(-7); return Object.assign({id: d.id, did, m}, normSheet(d.data(), did, m)); }); } catch (e) { return []; }
+}
+const dname = did => { const d = S.drivers.find(x => x.id === did); return d ? d.name || did : did; };
+const shDate = v => { if (!v) return ''; const d = new Date(v); return isNaN(d) ? '' : pad(d.getDate()) + '.' + pad(d.getMonth() + 1); };
+async function shDot() {
+  if (!isAdm() || !S.db) return;
+  const all = await shLoadAll(), n = all.filter(r => r.status === 'submitted' && S.drivers.some(d => d.id === r.did)).length;
+  const b = document.querySelector('#vtabs [data-v=ssum]'); if (b) b.innerHTML = 'Сводка листов' + (n ? ' <span class="chip warn" style="margin-left:4px">' + n + '</span>' : '');
+}
+async function shSummary() {
+  const el = $('#reqView'), m = SH.month;
+  el.innerHTML = '<div class="panel empty">Загрузка…</div>';
+  SH.all = await shLoadAll();
+  const known = r => S.drivers.some(d => d.id === r.did);
+  const pend = SH.all.filter(r => r.status === 'submitted' && known(r)).sort((a, b) => String(a.submittedAt || '').localeCompare(String(b.submittedAt || '')));
+  const sumLine = r => { const c = calc(r); return fKm(c.km) + ' км · ' + fL(c.fueled) + ' л · ' + r.trips.length + ' ' + plural(r.trips.length, 'поездка', 'поездки', 'поездок'); };
+  const acts = r => '<button type="button" class="btn sm" data-sh="open" data-id="' + esc(r.id) + '">Открыть</button>' +
+    (r.status === 'submitted' ? '<button type="button" class="btn sm" data-sh="ret" data-id="' + esc(r.id) + '">Вернуть</button><button type="button" class="btn sm pri" data-sh="ok" data-id="' + esc(r.id) + '">Принять</button>' : '');
+  const pendHtml = pend.length ? '<section class="panel" style="border-left:3px solid var(--warn)"><div class="sec-h"><h2>Ждут проверки: ' + pend.length + '</h2>' +
+      (pend.length > 1 ? '<button type="button" class="btn pri" data-sh="okall">Принять все (' + pend.length + ')</button>' : '') + '</div>' +
+      '<div style="display:flex;flex-direction:column">' + pend.map(r => '<div class="r" style="grid-template-columns:minmax(0,1fr) auto;padding:10px 14px"><div><b>' + esc(dname(r.did)) + '</b> · ' + monthLabel(r.m) + '<div class="note">сдан ' + shDate(r.submittedAt) + ' · ' + sumLine(r) + '</div></div><div class="row" style="justify-content:flex-end">' + acts(r) + '</div></div>').join('') + '</div></section>'
+    : '<section class="panel" style="padding:12px 14px"><span class="chip good">Нет листов на проверке</span></section>';
+  const rows = S.drivers.map(d => ({d, r: SH.all.find(x => x.id === d.id + '_' + m) || null}));
+  const tr = rows.map(({d, r}, i) => { const st = shState(r), [t, c] = SHST[st], cc = r ? calc(r) : null;
+    return '<tr><td>' + (i + 1) + '</td><td>' + esc(d.name || '') + (st === 'ret' && r.returnNote ? '<div class="note" style="font-size:12px">' + esc(r.returnNote) + '</div>' : '') + '</td><td class="n">' + (r ? r.trips.length : '—') + '</td><td class="n">' + (cc ? fKm(cc.km) : '—') + '</td><td class="n">' + (cc ? fL(cc.fueled) : '—') + '</td><td><span class="chip ' + c + '">' + t + '</span>' + (r && r.status !== 'draft' && r.submittedAt ? ' <span class="note">' + shDate(r.submittedAt) + '</span>' : '') + '</td><td><div class="row" style="justify-content:flex-end">' + (r ? acts(r) : '<button type="button" class="btn sm" data-sh="open" data-id="' + esc(d.id + '_' + m) + '">Открыть</button>') + '</div></td></tr>'; }).join('');
+  const notYet = rows.filter(x => !x.r || x.r.status === 'draft').map(x => x.d.name);
+  el.innerHTML = pendHtml + '<section class="panel"><div class="sec-h" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">' +
+    '<div class="month"><button type="button" data-sh="prev" aria-label="Предыдущий месяц">‹</button><strong>' + monthLabel(m) + '</strong><button type="button" data-sh="next" aria-label="Следующий месяц">›</button></div>' +
+    '<h2 style="flex:1">Путевые листы за месяц</h2></div>' +
+    '<div class="rq-wrap"><table class="rq-t"><thead><tr><th>№</th><th>Водитель</th><th class="n">Поездок</th><th class="n">Пробег, км</th><th class="n">Заправлено, л</th><th>Статус</th><th></th></tr></thead><tbody>' + tr + '</tbody></table></div>' +
+    (notYet.length ? '<p class="note" style="margin:12px 0 0">Ещё не сдали: ' + notYet.map(esc).join(', ') + '</p>' : '') + '</section>';
+}
+async function shDecide(ids, ok, note) {
+  if (!isAdm() || SH.busy) return; SH.busy = true;
+  let n = 0; const fail = [];
+  for (const id of ids) {
+    const patch = ok ? {status: 'approved', decidedAt: Date.now(), decidedBy: window.WB_ME || ''} : {status: 'draft', submittedAt: null, returnNote: note || '', returnedAt: Date.now(), decidedBy: window.WB_ME || ''};
+    try { await S.db.doc('sheets/' + id).update(patch); n++; if (S.sheet && sheetKey() === id && !S.dirty) { Object.assign(S.sheet, patch); renderSheet(); } }
+    catch (e) { fail.push(dname(id.replace(/_\d{4}-\d{2}$/, '')) + ': ' + (e.message || e.code || 'ошибка')); }
+  }
+  SH.busy = false;
+  if (fail.length) toast('Не удалось сохранить — ' + fail.join('; '));
+  else if (n) toast(ok ? (n > 1 ? 'Принято листов: ' + n + '.' : 'Лист принят.') : 'Лист возвращён на доработку.');
+  shDot(); if (RQ.view === 'ssum') shSummary();
+}
+function shReturnForm(id) {
+  const did = id.replace(/_\d{4}-\d{2}$/, ''), m = id.slice(-7);
+  $('#modal').innerHTML = '<div class="sheet"><div class="sheet-h"><h2>Вернуть на доработку</h2><button type="button" class="x" data-act="close" aria-label="Закрыть">×</button></div>' +
+    '<form class="f" id="retForm" novalidate><p class="fld wide" style="margin:0">' + esc(dname(did)) + ' · ' + monthLabel(m) + '</p>' +
+    '<label class="fld wide" for="retNote"><span>Что исправить (увидит менеджер)</span><input id="retNote" autocomplete="off" placeholder="Например: не указан одометр в поездке 12.11"></label>' +
+    '<div class="actions"><span></span><div class="row"><button type="button" class="btn" data-act="close">Отмена</button><button type="submit" class="btn pri">Вернуть</button></div></div></form></div>';
+  $('#modal').hidden = false; $('#retNote').focus();
+  $('#retForm').addEventListener('submit', ev => { ev.preventDefault(); const note = $('#retNote').value.trim(); closeModal(); shDecide([id], false, note); });
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest && e.target.closest('[data-sh]'); if (!b) return; const a = b.dataset.sh, id = b.dataset.id;
+  if (a === 'prev' || a === 'next') { SH.month = shiftMonth(SH.month, a === 'prev' ? -1 : 1); shSummary(); }
+  else if (a === 'ok') shDecide([id], true);
+  else if (a === 'okall') shDecide(SH.all.filter(r => r.status === 'submitted' && S.drivers.some(d => d.id === r.did)).map(r => r.id), true);
+  else if (a === 'ret') shReturnForm(id);
+  else if (a === 'open') { const did = id.replace(/_\d{4}-\d{2}$/, ''); S.month = id.slice(-7); S.driverId = did; $('#driverSel').value = did; setView('sheet'); openSheet(); }
+});
+
 /* точка на вкладке, если заявка на следующий месяц ещё не подана (последние 5 дней месяца) */
 async function rqDot() {
   const d = driver(); if (!d || !S.db) return;

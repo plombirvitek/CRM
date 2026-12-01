@@ -344,6 +344,7 @@ h3{color:var(--accent)}
   </div>
   <div id="banner"></div>
   <div id="wbRemind"></div>
+  <div id="wbSheets"></div>
   <nav class="tabs" id="tabs" role="tablist"></nav>
   <main id="view"></main>
 </div>
@@ -838,6 +839,7 @@ const pollEvery=c=>c==='quotes'?12e4:c==='activities'?36e4:(c==='deals'||c==='ag
 const pollAll=()=>{if(document.visibilityState!=='visible')return;const now=Date.now();PQ.forEach((p,k)=>{if(now-(p.last||0)>=pollEvery(p.c)-5e3)pollQ(k)})};
 const pollNow=k=>{const p=PQ.get(k);if(p){p.full=0;pollQ(k)}};
 setInterval(pollAll,60000);
+setInterval(()=>{if(!document.hidden&&typeof wbSheetsPaint==='function')wbSheetsPaint()},60000);
 document.addEventListener('visibilitychange',pollAll);
 /* кабинеты, у которых есть районы в общем индексе: руководство видит их всегда, даже если логин отвязан */
 const FXU=new Set();
@@ -2217,7 +2219,27 @@ async function wbRemind(){
       if(!st||st==='draft'){const el=$('#wbRemind');el.innerHTML=`<div class="banner" style="margin:8px 0;padding:10px 14px;border-radius:10px;background:var(--warn-soft,#fff3e0);border:1px solid var(--line)">⛽ Подайте заявку на пополнение топливной карты на следующий месяц — срок до ${String(ld).padStart(2,'0')}.${String(t.getMonth()+1).padStart(2,'0')} включительно. <a href="waybill.html#req" style="font-weight:600">Заполнить заявку →</a></div>`;return}}
   }catch(e){}
 }
-async function qBannerPaint(){wbRemind();const b=$('#banner');if(b&&ready&&db&&myUid&&!(regReady&&!isOwner&&!myReg))b.innerHTML=qBanner()}
+/* путевые листы: руководству — кто сдал и ждёт проверки; менеджеру — что лист вернули на доработку */
+let wbShAt=0;
+async function wbSheetsPaint(force){
+  if(!ready||!db||!myUid||isAcct())return;if(!force&&Date.now()-wbShAt<5*60000)return;wbShAt=Date.now();
+  const el=$('#wbSheets');if(!el)return;
+  const MN=['январь','февраль','март','апрель','май','июнь','июль','август','сентябрь','октябрь','ноябрь','декабрь'],ml=m=>MN[+m.slice(5,7)-1]+' '+m.slice(0,4);
+  const box=(h,warn)=>`<div class="banner" style="display:block;margin:8px 0;padding:10px 14px;border-radius:10px;border:1px solid ${warn?'var(--warn,#e08a00)':'var(--line)'}">${h}</div>`;
+  try{
+    const [ds,ss]=await Promise.all([db.collection('wb/drivers').get(),db.collection('wb/sheets').get()]);
+    const drv={};ds.docs.forEach(d=>drv[d.id]=d.data());
+    const L=ss.docs.map(d=>({id:d.id,did:d.id.replace(/_\d{4}-\d{2}$/,''),m:d.id.slice(-7),x:d.data()})).filter(r=>drv[r.did]);
+    if(isOwner){
+      const P=L.filter(r=>r.x.status==='submitted').sort((a,b)=>String(a.x.submittedAt||'').localeCompare(String(b.x.submittedAt||'')));
+      el.innerHTML=P.length?box(`<b>🧾 Сданы путевые листы, ждут проверки: ${P.length}</b><div style="margin-top:8px;display:grid;gap:6px">${P.map(r=>`<div class="row" style="gap:8px;align-items:center;flex-wrap:wrap"><span style="flex:1 1 240px"><b>${esc(drv[r.did].name||r.did)}</b> · ${ml(r.m)}${r.x.submittedAt?' · сдан '+esc(dmy(String(r.x.submittedAt).slice(0,10))):''}</span><a class="btn sm" href="waybill.html#open=${encodeURIComponent(r.id)}" style="text-decoration:none">Проверить</a></div>`).join('')}</div><div style="margin-top:8px"><a href="waybill.html#ssum" style="font-weight:600">Все путевые листы →</a></div>`,true):'';
+    }else{
+      const R=L.filter(r=>drv[r.did].uid===myUid&&(r.x.status||'draft')==='draft'&&(r.x.returnNote||r.x.returnedAt));
+      el.innerHTML=R.map(r=>box(`↩ Путевой лист за ${ml(r.m)} возвращён на доработку${r.x.returnNote?': '+esc(r.x.returnNote):''}. <a href="waybill.html#open=${encodeURIComponent(r.id)}" style="font-weight:600">Исправить и сдать →</a>`,true)).join('');
+    }
+  }catch(e){}
+}
+async function qBannerPaint(){wbRemind();wbSheetsPaint();const b=$('#banner');if(b&&ready&&db&&myUid&&!(regReady&&!isOwner&&!myReg))b.innerHTML=qBanner()}
 async function qDecide(id,ok,note){const q=byId(S.quotes,id);if(!q)return;
   const patch={status:ok?'approved':'rejected',decidedAt:Date.now(),decidedBy:({u_myakisheva:'Мякишева О.А.',u_hgT9ICEs5lsbeakc9Uzojg:'Виктор'})[myUid]||(myReg&&myReg.manager)||'Директор',rejectNote:ok?'':(note||'')};
   try{await db.collection('mgr/'+q._u+'/quotes').doc(id).update(patch);Object.assign(q,patch);for(const arr of Object.values(store.quotes||{}))(arr||[]).forEach(x=>{if(x.id===id)Object.assign(x,patch)});qBannerPaint();toast(ok?'Заявка № '+(q.num||'')+' согласована':'Заявка № '+(q.num||'')+' отклонена');render()}catch(e){toast('Не удалось сохранить решение: '+((e&&e.code)||'ошибка'))}}
