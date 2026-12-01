@@ -589,7 +589,7 @@ const isAdm=()=>isTop()||!!hd();
 /* агроном-консультант: свой журнал выездов + каталог препаратов; его выезды видят руководитель и директор */
 const AGRO_NAMES=new Proxy({},{get:(t,k)=>PNAMES[k]?String(PNAMES[k]).replace(/\s*\(.*\)\s*$/,''):(k==='u_bayalin'?'Баялин Батыржан':undefined)});const isAgro=()=>ROLE('agro').includes(myUid);
 const isAcct=()=>ROLE('acct').includes(myUid);
-const STOCK_PUBLIC=false;/* когда раздел откроют всем: true (и stk_flags.public в базе) */
+const STOCK_PUBLIC=true;/* когда раздел откроют всем: true (и stk_flags.public в базе) */
 /* обычный менеджер с закреплённой областью видит все районы этой области (только чтение) */
 /* доступ к районам: settings/org.acc[менеджер][id района] = 'r' смотрит | 'w' правит | '-' нет; без записи — по умолчанию (своя область по «Структуре» и районы, где он указан менеджером) */
 function accDef(m,d){if(!m||!d)return '-';const H=headsMap(),R=Object.keys(H);const reg=R.find(r=>H[r]===m)||({...AREA_DEF,...(ORG().area||{})})[m]||R.find(r=>(teamList(H[r])||[]).includes(m))||'';return (reg&&d.region===reg)||parseManagers(d.managerRaw||'').includes(m)?'r':'-'}
