@@ -102,6 +102,7 @@ const user={async me(){await ensureLogin();return {uid:prof.old_uid,name:prof.na
 const downloads={async save({filename,data}){if(!(data instanceof Blob)){const x=(filename.split('.').pop()||'').toLowerCase();data=new Blob([data],{type:x==='html'?'text/html;charset=utf-8':x==='xlsx'?'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':x==='pdf'?'application/pdf':x==='csv'?'text/csv;charset=utf-8':'application/octet-stream'})}const a=document.createElement('a');a.href=URL.createObjectURL(data);a.download=filename;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},2000)}};
 window.claude={use:async n=>{if(n==='db'){await ensureLogin();return db}if(n==='user'){await ensureLogin();return user}if(n==='downloads')return downloads;return null}};
 window.__sbLogout=()=>{lsSet(SK,null);location.reload()};
+window.__sbDeals=async()=>{await ensureLogin();const r=await rest('docs?coll=like.mgr/*/deals&select=data');const a=await r.json();return a.map(x=>x.data||{})};
 })();
 </script>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -395,7 +396,7 @@ function dzPage(){
   const real=sum(ms,x=>x.realized),dz=sum(ms,x=>x.dz),over=sum(ms,x=>x.over),paid=real-dz,pc=real>0?paid/real*100:null;
   if(ms.length<2&&S.dzView==='mgr')S.dzView='ctr';
   const brs=[...new Set(cs.map(c=>c.branch))],mg=[...new Set(cs.map(c=>c.manager))];
-  return `<div class="head"><div><h2>Дебиторская задолженность</h2><div class="sub">Контракты 2026 · по состоянию на ${D.meta.dzDate?fdate(D.meta.dzDate):'—'} · обновлено: ${esc(D.meta.dz||'—')} · суммы в тенге${SEESALL?'':' · показаны только ваши контрагенты'}</div></div><div class="sp"></div>${accessPill()}${EDIT?'<button class="btn" data-act="import">Загрузить из 1С</button><button class="btn pri" data-act="add-ctr">+ Добавить контрагента</button>':''}</div>${flash()}
+  return `<div class="head"><div><h2>Дебиторская задолженность</h2><div class="sub">Контракты 2026 · по состоянию на ${D.meta.dzDate?fdate(D.meta.dzDate):'—'} · обновлено: ${esc(D.meta.dz||'—')} · суммы в тенге${SEESALL?'':' · показаны только ваши контрагенты'}</div></div><div class="sp"></div>${accessPill()}${SEESALL?`<button class="btn" data-act="dl-dz" ${S.dlBusy?'disabled':''}>${S.dlBusy?'Готовлю файл…':'Скачать Excel'}</button>`:''}${EDIT?'<button class="btn" data-act="import">Загрузить из 1С</button><button class="btn pri" data-act="add-ctr">+ Добавить контрагента</button>':''}</div>${flash()}
   <div class="kpis">
     <div class="kpi"><div class="l">Остаток ДЗ</div><div class="v">${mln(dz)}<small>млн</small></div></div>
     <div class="kpi ${over>0?'bad':''}"><div class="l">В т.ч. просрочено</div><div class="v">${mln(over)}<small>млн</small></div><div class="s">${dz>0?fmt(over/dz*100,0):0}% от остатка ДЗ</div></div>
@@ -700,6 +701,138 @@ async function applyImport(){
   S.flash=msg;S.drawer=null;S.dirty=false;render();
 }
 
+
+/* ---------- Скачать Excel с формулами ---------- */
+function loadLib(src,test){return new Promise((ok,no)=>{if(test())return ok();const x=document.createElement('script');x.src=src;x.onload=()=>test()?ok():no(new Error('lib'));x.onerror=()=>no(new Error('lib'));document.head.appendChild(x)})}
+async function exportDz(){
+  if(S.dlBusy||!SEESALL)return;S.dlBusy=true;render();
+  try{
+    await loadLib('https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js',()=>window.ExcelJS);
+    const blob=await buildDzXlsx();
+    const dl=await window.claude.use('downloads');
+    await dl.save({filename:'Дебиторская задолженность '+fdate(REPORT())+'.xlsx',data:blob});
+    S.flash='Файл Excel готов. Все итоги в нём — живые формулы: правите цифры, и всё пересчитывается.';
+  }catch(e){S.flash='Не удалось подготовить файл: '+((e&&e.message)||'нет связи')+'. Проверьте интернет и попробуйте ещё раз.';}
+  S.dlBusy=false;render();
+}
+async function buildDzXlsx(){
+  const BORD='FF7C2529',ORG='FFFF8F1C',GREY='FFEEEDED',INK='FF262127',MUT='FF63666A';
+  const wb=new ExcelJS.Workbook();wb.creator='CRM ФМРус';wb.created=new Date();
+  const cs=[...D.contractors].sort((a,b)=>dzEnd(b)-dzEnd(a)||a.name.localeCompare(b.name,'ru'));
+  const ms=D.managers.map(m=>({m,st:mgrStat(m)})).sort((a,b)=>b.st.dz-a.st.dz);
+  const n=cs.length,C0=5,C1=C0+n-1,CT=C1+1,mn=ms.length,M0=5,M1=M0+mn-1,MT=M1+1;
+  const rep=REPORT(),repD=new Date(rep+'T00:00:00Z'),dts=i=>i?new Date(i+'T00:00:00Z'):null;
+  const font=(o={})=>({name:'Calibri',size:11,color:{argb:INK},...o});
+  const thin={style:'thin',color:{argb:'FFDEDDDD'}};
+  const box={top:thin,bottom:thin,left:thin,right:thin};
+  const wm=wb.addWorksheet('Менеджеры',{pageSetup:{orientation:'landscape',fitToPage:true,fitToWidth:1,fitToHeight:0}});
+  /* ===== Контрагенты ===== */
+  const wc=wb.addWorksheet('Контрагенты',{pageSetup:{orientation:'landscape',fitToPage:true,fitToWidth:1,fitToHeight:0}});
+  const cc=[['Контрагент',34],['Менеджер',17],['Филиал',15],['ДЗ на начало, ₸',17],['Оплачено, ₸',16],['% погашено',12],['Остаток ДЗ, ₸',17],['Просрочено, ₸',16],['Срок погашения',14],['Дней до срока (минус = просрочен)',17],['Предоплата, ₸',16],['Дата предоплаты',14]];
+  cc.forEach((c,i)=>wc.getColumn(i+1).width=c[1]);
+  wc.mergeCells('A1:L1');wc.getCell('A1').value='Дебиторская задолженность — по контрагентам';wc.getCell('A1').font=font({size:16,bold:true,color:{argb:BORD}});wc.getRow(1).height=26;
+  wc.getCell('A2').value='Дата отчёта (меняйте — сроки пересчитаются):';wc.getCell('A2').font=font({color:{argb:MUT}});wc.mergeCells('A2:B2');
+  const dc=wc.getCell('C2');dc.value=repD;dc.numFmt='dd.mm.yyyy';dc.font=font({bold:true});dc.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FFFFFAF0'}};dc.border=box;dc.alignment={horizontal:'center'};
+  wc.getCell('E2').value='Выгрузка из CRM: '+new Date().toLocaleString('ru-RU')+', '+ME.name;wc.getCell('E2').font=font({size:10,color:{argb:MUT}});
+  for(let c=1;c<=12;c++){wc.getCell(3,c).border={bottom:{style:'medium',color:{argb:ORG}}}}wc.getRow(3).height=4;
+  const hr=wc.getRow(4);hr.height=44;
+  cc.forEach((c,i)=>{const x=hr.getCell(i+1);x.value=c[0];x.font=font({bold:true,color:{argb:'FFFFFFFF'}});x.fill={type:'pattern',pattern:'solid',fgColor:{argb:BORD}};x.alignment={horizontal:i<3?'left':'center',vertical:'middle',wrapText:true};x.border=box});
+  cs.forEach((c,i)=>{
+    const r=C0+i,e=dzEnd(c),row=wc.getRow(r);
+    const left=(c.deadline&&e>0)?dayDiff(c.deadline,rep):null;
+    row.getCell(1).value=c.name;row.getCell(2).value=c.manager;row.getCell(3).value=c.branch;
+    row.getCell(4).value=c.start;row.getCell(5).value=c.paid;
+    row.getCell(6).value={formula:`IF(D${r}>0,E${r}/D${r},"")`,result:c.start>0?c.paid/c.start:''};
+    row.getCell(7).value={formula:`D${r}-E${r}`,result:e};
+    row.getCell(8).value=c.overdue;
+    row.getCell(9).value=dts(c.deadline);
+    row.getCell(10).value={formula:`IF(AND(G${r}>0,I${r}<>""),I${r}-$C$2,"")`,result:left==null?'':left};
+    row.getCell(11).value=c.prepaySum||null;row.getCell(12).value=dts(c.prepayDate);
+    for(let k=1;k<=12;k++){const x=row.getCell(k);x.border=box;x.font=font(k===7?{bold:true}:{});
+      if([4,5,7,8,11].includes(k))x.numFmt='#,##0';if(k===6)x.numFmt='0%';if(k===9||k===12)x.numFmt='dd.mm.yyyy';if(k===10)x.numFmt='0';
+      if(k>=4)x.alignment={horizontal:'right'};}
+    if(i%2)for(let k=1;k<=12;k++)row.getCell(k).fill={type:'pattern',pattern:'solid',fgColor:{argb:'FFFAF9F9'}};
+  });
+  const tr=wc.getRow(CT);tr.getCell(1).value={formula:`"Итого · "&COUNTA(A${C0}:A${C1})&" контрагентов"`,result:'Итого · '+n+' контрагентов'};
+  tr.getCell(4).value={formula:`SUM(D${C0}:D${C1})`,result:sum(cs,c=>c.start)};tr.getCell(5).value={formula:`SUM(E${C0}:E${C1})`,result:sum(cs,c=>c.paid)};
+  tr.getCell(6).value={formula:`IF(D${CT}>0,E${CT}/D${CT},"")`,result:sum(cs,c=>c.start)>0?sum(cs,c=>c.paid)/sum(cs,c=>c.start):''};
+  tr.getCell(7).value={formula:`SUM(G${C0}:G${C1})`,result:sum(cs,dzEnd)};tr.getCell(8).value={formula:`SUM(H${C0}:H${C1})`,result:sum(cs,c=>c.overdue)};
+  tr.getCell(11).value={formula:`SUM(K${C0}:K${C1})`,result:sum(cs,c=>c.prepaySum||0)};
+  for(let k=1;k<=12;k++){const x=tr.getCell(k);x.font=font({bold:true});x.fill={type:'pattern',pattern:'solid',fgColor:{argb:GREY}};x.border={top:{style:'medium',color:{argb:BORD}},bottom:thin};if([4,5,7,8,11].includes(k))x.numFmt='#,##0';if(k===6)x.numFmt='0%';if(k>=4)x.alignment={horizontal:'right'};}
+  wc.autoFilter={from:{row:4,column:1},to:{row:C1,column:12}};
+  wc.views=[{state:'frozen',xSplit:1,ySplit:4,showGridLines:false}];
+  wc.addConditionalFormatting({ref:`J${C0}:J${C1}`,rules:[
+    {type:'cellIs',operator:'lessThan',formulae:[0],style:{font:{bold:true,color:{argb:'FFB42318'}},fill:{type:'pattern',pattern:'solid',bgColor:{argb:'FFF8DEDB'}}}},
+    {type:'cellIs',operator:'between',formulae:[0,10],style:{font:{bold:true,color:{argb:'FFA85A00'}},fill:{type:'pattern',pattern:'solid',bgColor:{argb:'FFFFEED8'}}}}]});
+  wc.addConditionalFormatting({ref:`F${C0}:F${C1}`,rules:[
+    {type:'cellIs',operator:'lessThan',formulae:[0.5],style:{font:{color:{argb:'FFB42318'}}}},
+    {type:'cellIs',operator:'greaterThanOrEqual',formulae:[0.75],style:{font:{color:{argb:'FF2A7D46'}}}}]});
+  wc.addConditionalFormatting({ref:`H${C0}:H${C1}`,rules:[{type:'cellIs',operator:'greaterThan',formulae:[0],style:{font:{bold:true,color:{argb:'FFB42318'}}}}]});
+  /* ===== Менеджеры ===== */
+  const mc=[['Менеджер',22],['Филиал',15],['Реализовано за сезон, ₸',20],['Остаток ДЗ, ₸',17],['Оплачено, ₸',17],['% сбора',11],['Просрочено, ₸',16],['Контрагентов с ДЗ',14]];
+  mc.forEach((c,i)=>wm.getColumn(i+1).width=c[1]);
+  wm.mergeCells('A1:H1');wm.getCell('A1').value='Дебиторская задолженность — по менеджерам';wm.getCell('A1').font=font({size:16,bold:true,color:{argb:BORD}});wm.getRow(1).height=26;
+  wm.mergeCells('A2:H2');wm.getCell('A2').value={formula:`"Контракты 2026 · по состоянию на "&TEXT('Контрагенты'!C2,"dd.mm.yyyy")&" · суммы в тенге"`,result:'Контракты 2026 · по состоянию на '+fdate(rep)+' · суммы в тенге'};wm.getCell('A2').font=font({color:{argb:MUT}});
+  for(let c=1;c<=8;c++){wm.getCell(3,c).border={bottom:{style:'medium',color:{argb:ORG}}}}wm.getRow(3).height=4;
+  const mh=wm.getRow(4);mh.height=34;
+  mc.forEach((c,i)=>{const x=mh.getCell(i+1);x.value=c[0];x.font=font({bold:true,color:{argb:'FFFFFFFF'}});x.fill={type:'pattern',pattern:'solid',fgColor:{argb:BORD}};x.alignment={horizontal:i<2?'left':'center',vertical:'middle',wrapText:true};x.border=box});
+  const K=col=>`'Контрагенты'!$${col}$${C0}:$${col}$${C1}`;
+  ms.forEach(({m,st},i)=>{const r=M0+i,row=wm.getRow(r);
+    row.getCell(1).value=m.name;row.getCell(2).value=m.branch;row.getCell(3).value=m.realized;
+    row.getCell(4).value={formula:`SUMIFS(${K('G')},${K('B')},A${r})`,result:st.dz};
+    row.getCell(5).value={formula:`C${r}-D${r}`,result:st.paid};
+    row.getCell(6).value={formula:`IF(C${r}>0,E${r}/C${r},"")`,result:st.pct==null?'':st.pct/100};
+    row.getCell(7).value={formula:`SUMIFS(${K('H')},${K('B')},A${r})`,result:st.over};
+    row.getCell(8).value={formula:`COUNTIFS(${K('B')},A${r},${K('G')},">0")`,result:st.n};
+    for(let k=1;k<=8;k++){const x=row.getCell(k);x.border=box;x.font=font(k===4?{bold:true}:{});if([3,4,5,7].includes(k))x.numFmt='#,##0';if(k===6)x.numFmt='0.0%';if(k>=3)x.alignment={horizontal:'right'};if(i%2)x.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FFFAF9F9'}};}
+  });
+  const T=wm.getRow(MT),sm=f=>sum(ms,x=>f(x.st)),R=sm(s=>s.realized),Z=sm(s=>s.dz);
+  T.getCell(1).value='Итого';
+  [['C',3,R],['D',4,Z],['E',5,R-Z],['G',7,sm(s=>s.over)],['H',8,sm(s=>s.n)]].forEach(([l,k,v])=>T.getCell(k).value={formula:`SUM(${l}${M0}:${l}${M1})`,result:v});
+  T.getCell(6).value={formula:`IF(C${MT}>0,E${MT}/C${MT},"")`,result:R>0?(R-Z)/R:''};
+  for(let k=1;k<=8;k++){const x=T.getCell(k);x.font=font({bold:true});x.fill={type:'pattern',pattern:'solid',fgColor:{argb:GREY}};x.border={top:{style:'medium',color:{argb:BORD}},bottom:thin};if([3,4,5,7].includes(k))x.numFmt='#,##0';if(k===6)x.numFmt='0.0%';if(k>=3)x.alignment={horizontal:'right'};}
+  wm.views=[{state:'frozen',ySplit:4,showGridLines:false}];
+  wm.addConditionalFormatting({ref:`F${M0}:F${MT}`,rules:[
+    {type:'cellIs',operator:'lessThan',formulae:[0.5],style:{font:{bold:true,color:{argb:'FFB42318'}}}},
+    {type:'cellIs',operator:'greaterThanOrEqual',formulae:[0.75],style:{font:{bold:true,color:{argb:'FF2A7D46'}}}}]});
+  /* ===== Как считается ===== */
+  const wh=wb.addWorksheet('Как считается');
+  wh.views=[{showGridLines:false}];[28,46,70].forEach((w,i)=>wh.getColumn(i+1).width=w);
+  wh.mergeCells('A1:C1');wh.getCell('A1').value='Как считаются показатели';wh.getCell('A1').font=font({size:16,bold:true,color:{argb:BORD}});wh.getRow(1).height=26;
+  wh.mergeCells('A2:C2');wh.getCell('A2').value='Все итоги на листах «Менеджеры» и «Контрагенты» — живые формулы Excel. Исходные цифры (ДЗ на начало, оплачено, просрочено, реализовано) берутся из выгрузки 1С.';wh.getCell('A2').font=font({color:{argb:MUT}});wh.getCell('A2').alignment={wrapText:true,vertical:'top'};wh.getRow(2).height=32;
+  const rows=[
+   ['ПО КОНТРАГЕНТАМ (лист «Контрагенты»)'],
+   ['Остаток ДЗ','= ДЗ на начало − Оплачено','Сколько контрагент ещё должен. Формула в колонке G.'],
+   ['% погашено','= Оплачено ÷ ДЗ на начало','Какую часть долга на начало периода контрагент уже закрыл (колонка F). Если ДЗ на начало = 0, процент не считается.'],
+   ['Дней до срока','= Срок погашения − Дата отчёта','Колонка J. Минус — срок уже прошёл (красным), от 0 до 10 дней — скоро срок (жёлтым). Считается только если остаток ДЗ больше нуля. Дату отчёта можно менять в ячейке C2.'],
+   ['Просрочено','из выгрузки 1С','Часть долга, по которой срок оплаты уже прошёл. Не рассчитывается, берётся из 1С (колонка H).'],
+   ['Предоплата','из выгрузки 1С','Сумма и дата предоплаты по контрагенту (справочно, в расчёт не входит).'],
+   [],
+   ['ПО МЕНЕДЖЕРАМ (лист «Менеджеры»)'],
+   ['Реализовано за сезон','из выгрузки 1С','Сколько продано менеджером за сезон. Исходная цифра, не формула.'],
+   ['Остаток ДЗ','= СУММ остатков ДЗ его контрагентов','Формула СУММЕСЛИМН по листу «Контрагенты» (колонка G по имени менеджера).'],
+   ['Оплачено','= Реализовано − Остаток ДЗ','Сколько из проданного уже оплачено. По контрагентам в 1С нет реализации, поэтому оплата менеджера считается от неё.'],
+   ['% сбора','= Оплачено ÷ Реализовано','Зелёный — 75% и выше, красный — ниже 50%.'],
+   ['Просрочено','= СУММ просрочки его контрагентов','Формула СУММЕСЛИМН по колонке H листа «Контрагенты».'],
+   ['Контрагентов с ДЗ','= число контрагентов с остатком ДЗ > 0','Формула СЧЁТЕСЛИМН.'],
+   ['Итого','суммы по столбцам; % сбора пересчитывается от итогов','Итоговый % сбора = всего оплачено ÷ всего реализовано (не среднее процентов).'],
+   [],
+   ['ВАЖНО'],
+   ['Валюта','тенге (₸)',''],
+   ['Источник','выгрузка 1С «ДЗ за период» через CRM','Данные на '+fdate(rep)+'. Если в исходном файле 1С итоги не сходятся с суммой по контрагентам, здесь считается по контрагентам.'],
+   ['Если меняете цифры','меняйте жёлтую дату и исходные колонки','Формульные колонки (F, G, J на «Контрагентах»; D–H на «Менеджерах») лучше не трогать — они пересчитаются сами.']];
+  let rr=4;
+  rows.forEach(r=>{const row=wh.getRow(rr++);
+    if(r.length===1){row.getCell(1).value=r[0];wh.mergeCells(rr-1,1,rr-1,3);row.getCell(1).font=font({bold:true,color:{argb:'FFFFFFFF'}});row.getCell(1).fill={type:'pattern',pattern:'solid',fgColor:{argb:BORD}};return}
+    if(!r.length)return;
+    r.forEach((v,i)=>{const x=row.getCell(i+1);x.value=v;x.alignment={wrapText:true,vertical:'top'};x.border=box;x.font=font(i===0?{bold:true}:i===1?{name:'Consolas',size:10}:{})});
+    row.height=Math.max(20,Math.ceil(String(r[2]||'').length/70)*16+4);
+  });
+  wb.views=[{activeTab:0}];
+  const buf=await wb.xlsx.writeBuffer();
+  return new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+}
+
 /* ---------- события ---------- */
 document.addEventListener('click',e=>{
   const t=e.target.closest('[data-act]');if(!t||t.tagName==='INPUT')return;const a=t.dataset.act;
@@ -709,6 +842,7 @@ document.addEventListener('click',e=>{
   else if(a==='toggle'){const id=t.dataset.id;S.open.has(id)?S.open.delete(id):S.open.add(id);stockTable();}
   else if(a==='dzview'){S.dzView=t.dataset.v;render();}
   else if(a==='dzopen'){const m=t.dataset.m;S.dzOpen.has(m)?S.dzOpen.delete(m):S.dzOpen.add(m);dzTable();}
+  else if(a==='dl-dz'){exportDz();}
   else if(!EDIT)return;
   else if(a==='add-stock')openDrawer('stock',null);
   else if(a==='edit-stock')openDrawer('stock',t.dataset.id);
