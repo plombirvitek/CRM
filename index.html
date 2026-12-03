@@ -551,8 +551,8 @@ const TYPES=['Выезд','Звонок','WhatsApp','Встреча в офис�
 /* «Звонок от клиента» — дополнительный вид только для Жигаря Василия; руководство видит его в фильтре журнала */
 const IN_CALL='Звонок от клиента';
 /* роли и доступы: по умолчанию — как настроено раньше; владелец меняет их в «Данные → Роли и доступы» (settings/org.roles) */
-const ROLE_DEF={agro:['u_bayalin'],acct:['u_sirotina'],inCall:['u_N1mRRDMzV2FoeLW9ulv_1g'],qApprove:['u_myakisheva','u_hgT9ICEs5lsbeakc9Uzojg'],qNag:['u_myakisheva'],map:['u_hgT9ICEs5lsbeakc9Uzojg'],scheme:['u_hgT9ICEs5lsbeakc9Uzojg'],gps:['u_hgT9ICEs5lsbeakc9Uzojg','u_myakisheva']};
-const ROLE_L=[['agro','Агроном (свой журнал выездов + каталог)'],['acct','Бухгалтер (сделки, остатки)'],['inCall','«Звонок от клиента» в журнале'],['qApprove','Согласует заявки на КП'],['qNag','Уведомление о КП до согласования'],['map','Карта хозяйств (бета)'],['scheme','Подбор схемы защиты (бета)'],['gps','Видит GPS-выезды']];
+const ROLE_DEF={lite:['u_usmanov'],agro:['u_bayalin'],acct:['u_sirotina'],inCall:['u_N1mRRDMzV2FoeLW9ulv_1g'],qApprove:['u_myakisheva','u_hgT9ICEs5lsbeakc9Uzojg'],qNag:['u_myakisheva'],map:['u_hgT9ICEs5lsbeakc9Uzojg'],scheme:['u_hgT9ICEs5lsbeakc9Uzojg'],gps:['u_hgT9ICEs5lsbeakc9Uzojg','u_myakisheva']};
+const ROLE_L=[['lite','Только журнал, охват и каталог (без сводки, KPI, сделок, агронома и плана продаж)'],['agro','Агроном (свой журнал выездов + каталог)'],['acct','Бухгалтер (сделки, остатки)'],['inCall','«Звонок от клиента» в журнале'],['qApprove','Согласует заявки на КП'],['qNag','Уведомление о КП до согласования'],['map','Карта хозяйств (бета)'],['scheme','Подбор схемы защиты (бета)'],['gps','Видит GPS-выезды']];
 const ROLE=k=>{const r=(typeof ORG==='function'&&ORG().roles)||null;return r&&Array.isArray(r[k])?r[k]:ROLE_DEF[k]};
 let PNAMES={};
 const typesFor=cur=>{const t=TYPES.slice();if(ROLE('inCall').includes(myUid))t.splice(2,0,IN_CALL);if(cur&&!t.includes(cur))t.splice(2,0,cur);return t};
@@ -590,7 +590,7 @@ const isTop=()=>isOwner||isDir()||isAcct();
 const hd=()=>{if(isTop()||!myReg)return '';const h=headsMap();return Object.keys(h).find(r=>h[r]===myReg.manager)||''};
 const isAdm=()=>isTop()||!!hd();
 /* агроном-консультант: свой журнал выездов + каталог препаратов; его выезды видят руководитель и директор */
-const AGRO_NAMES=new Proxy({},{get:(t,k)=>PNAMES[k]?String(PNAMES[k]).replace(/\s*\(.*\)\s*$/,''):(k==='u_bayalin'?'Баялин Батыржан':undefined)});const isAgro=()=>ROLE('agro').includes(myUid);
+const AGRO_NAMES=new Proxy({},{get:(t,k)=>PNAMES[k]?String(PNAMES[k]).replace(/\s*\(.*\)\s*$/,''):(k==='u_bayalin'?'Баялин Батыржан':undefined)});const isLite=()=>!isAdm()&&ROLE('lite').includes(myUid);const isAgro=()=>ROLE('agro').includes(myUid);
 const isAcct=()=>ROLE('acct').includes(myUid);
 const STOCK_PUBLIC=true;/* когда раздел откроют всем: true (и stk_flags.public в базе) */
 /* обычный менеджер с закреплённой областью видит все районы этой области (только чтение) */
@@ -887,7 +887,7 @@ async function init(){
   try{mcp=await window.claude?.use?.('mcp')}catch(e){mcp=null}
   let user=null;try{user=await window.claude?.use?.('user')}catch(e){}
   if(user){try{myUid=(await user.id())||'';isOwner=!!(await user.isOwner())}catch(e){}}
-  {const pl=document.getElementById('planLink');if(pl)pl.hidden=isAgro();const wl=document.getElementById('wbLink');if(wl)wl.hidden=isAcct();const sl=document.getElementById('stockLink');if(sl)sl.hidden=!(STOCK_PUBLIC||isOwner||isAcct())}
+  {const pl=document.getElementById('planLink');if(pl)pl.hidden=isAgro()||isLite();const wl=document.getElementById('wbLink');if(wl)wl.hidden=isAcct();const sl=document.getElementById('stockLink');if(sl)sl.hidden=!(STOCK_PUBLIC||isOwner||isAcct())}
   if(isOwner)me=ls('crm_me')||'';
   if(!db||!myUid){ready=true;$('#banner').innerHTML='<div class="banner">Личный кабинет недоступен. Откройте страницу по ссылке из своего аккаунта Claude: иначе данные не сохранятся.</div>';render();return}
   ensureSubs();
@@ -1611,7 +1611,7 @@ function farmForm(id,ext){
 function setTab(t){if(t==='data'&&!isOwner)t='dash';tab=t;ls('crm_tab',t);if(t!=='reach'){dist=''}render()}
 function renderTabs(){
   {const ag=isAgro()||isAcct(),b1=document.getElementById('newActBtn'),b2=document.getElementById('bell');if(b1)b1.hidden=ag;if(b2)b2.hidden=ag}
-  const defs=isAcct()?[['deals','Сделки',S.deals.filter(isOpen).length]]:isAgro()?[['agro','Мои выезды',S.agro.length],['products','Препараты',CATALOG.length]]:[['dash','Сводка'],['journal','Журнал',S.activities.length],['kpi','KPI и план'],['reach','Охват',S.districts.length],['deals','Сделки',S.deals.filter(isOpen).length],['agro','Агроном',S.agro.length],['products','Препараты',CATALOG.length]].concat(isOwner?[['data','Данные']]:[]);
+  const defs=isAcct()?[['deals','Сделки',S.deals.filter(isOpen).length]]:isLite()?[['journal','Журнал',S.activities.length],['reach','Охват',S.districts.length],['products','Препараты',CATALOG.length]]:isAgro()?[['agro','Мои выезды',S.agro.length],['products','Препараты',CATALOG.length]]:[['dash','Сводка'],['journal','Журнал',S.activities.length],['kpi','KPI и план'],['reach','Охват',S.districts.length],['deals','Сделки',S.deals.filter(isOpen).length],['agro','Агроном',S.agro.length],['products','Препараты',CATALOG.length]].concat(isOwner?[['data','Данные']]:[]);
   $('#tabs').innerHTML=defs.map(([id,n,c])=>`<button class="tab" role="tab" aria-selected="${tab===id}" data-tab="${id}">${n}${c?`<span class="n">${fmt(c)}</span>`:''}</button>`).join('');
 }
 let meHtml='';
@@ -3217,7 +3217,7 @@ function bkPanel(){
 }
 let pnamesP=null;
 function loadPNames(){if(pnamesP)return pnamesP;pnamesP=(async()=>{try{const u=await window.claude.use('user');const a=await u.allProfiles();a.forEach(x=>PNAMES[x.old_uid]=x.name);if(tab==='data'||tab==='agro')render()}catch(e){}})();return pnamesP}
-const ROLE_SH={agro:'Агроном',acct:'Бухгалтер',inCall:'Звонок клиента',qApprove:'Согласует КП',qNag:'Уведомл. о КП',map:'Карта',scheme:'Схема защиты',gps:'GPS'};
+const ROLE_SH={lite:'Только журнал/охват',agro:'Агроном',acct:'Бухгалтер',inCall:'Звонок клиента',qApprove:'Согласует КП',qNag:'Уведомл. о КП',map:'Карта',scheme:'Схема защиты',gps:'GPS'};
 function rolesPanel(){
   const ids=new Set(Object.keys(PNAMES).concat(REG.map(r=>r.id)));
   const nm=u=>PNAMES[u]||names[u]||((REG.find(r=>r.id===u)||{}).manager)||'ID …'+u.slice(-6);
@@ -3320,6 +3320,7 @@ function render(){
   document.body.classList.toggle('lock',!(ready&&isAdm()));
   if(isAgro()&&tab!=='agro'&&tab!=='products')tab='agro';
   if(isAcct()&&tab!=='deals')tab='deals';
+  if(isLite()&&!['journal','reach','products'].includes(tab))tab='journal';
   if(ready&&db&&myUid&&!isOwner&&!isAgro()&&!isAcct()&&regReady&&!myReg){
     $('#banner').innerHTML='<div class="banner">Вы ещё не выбрали, кто вы. <button class="btn sm pri" data-act="ask-who">Выбрать</button></div>';
     if(!whoShown&&$('#modal').hidden){whoShown=true;askWho()}
