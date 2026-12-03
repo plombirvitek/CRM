@@ -141,6 +141,7 @@ const KEY = "sb_publishable_Urb9ajGZ_a-G-uCnXAPLqw_6xNe6_jC";
 const H = { "apikey": KEY, "Authorization": "Bearer " + KEY, "Content-Type": "application/json" };
 
 const $ = (id) => document.getElementById(id);
+let LAST_SYNC = 0;
 let QUESTIONS = [], TOKEN = null, ENDS = 0, TOTAL_SEC = 0, TICK = null, SAVE_T = null, FINISHING = false, FINISHED = false, LAST_SAVED = "";
 
 function el(tag, cls, text) {
@@ -240,7 +241,7 @@ function restore(ans) {
   LAST_SAVED = JSON.stringify(collect(false).answers);
 }
 
-function onChange() { updateProgress(); clearTimeout(SAVE_T); SAVE_T = setTimeout(save, 700); }
+function onChange() { updateProgress(); clearTimeout(SAVE_T); SAVE_T = setTimeout(() => save(false), 700); }
 
 function updateProgress() {
   const done = QUESTIONS.filter((q) => document.querySelector('input[name="q' + q.id + '"]:checked')).length;
@@ -262,11 +263,11 @@ function collect(mark) {
   return { answers, firstMissing };
 }
 
-async function save() {
+async function save(force) {
   if (FINISHING || FINISHED) return;
   const { answers } = collect(false);
   const js = JSON.stringify(answers);
-  if (js === LAST_SAVED) return;
+  if (js === LAST_SAVED && !force) return;
   try {
     const r = await rpc("quiz_save", { p_token: TOKEN, p_answers: answers });
     LAST_SAVED = js;
@@ -286,7 +287,8 @@ function tick() {
   const t = $("timer");
   t.textContent = fmt(left);
   t.className = "timer" + (left <= 60 ? " crit" : left <= 300 ? " warn" : "");
-  if (left <= 0 && !FINISHING && !FINISHED) finish(true);
+  if (left <= 0 && !FINISHING && !FINISHED) { finish(true); return; }
+  if (performance.now() - LAST_SYNC > 20000 && !FINISHING && !FINISHED) { LAST_SYNC = performance.now(); save(true); }
 }
 
 async function finish(auto) {
