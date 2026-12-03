@@ -65,6 +65,19 @@
   .thanks { font-weight:600; font-size:1.15rem; margin-top:6px; }
   footer { max-width:780px; margin:0 auto; padding:0 16px 30px; color:var(--grey); font-size:.8rem; }
   .hidden { display:none; }
+
+  .timer { display:flex; align-items:center; gap:8px; font-weight:700; font-size:1.15rem; color:var(--burgundy); font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .timer::before { content:""; width:9px; height:9px; border-radius:50%; background:var(--orange); }
+  .timer.warn { color:#B45F00; }
+  .timer.warn::before { background:var(--orange); }
+  .timer.crit { color:var(--err); animation:blink 1s steps(2,start) infinite; }
+  .timer.crit::before { background:var(--err); }
+  @keyframes blink { 50% { opacity:.55; } }
+  .rules { margin:10px 0 0; padding-left:1.2em; color:var(--grey-text); }
+  .rules li { margin:4px 0; }
+  .rules b { color:var(--black); }
+  .notice { border-left:3px solid var(--orange); background:rgba(255,143,28,.08); padding:10px 14px; border-radius:6px; margin:14px 0 0; font-size:.95rem; }
+  .saved { font-size:.78rem; color:var(--grey-text); text-align:right; margin:-6px 2px 10px; min-height:1em; }
 </style>
 </head>
 <body>
@@ -72,30 +85,49 @@
   <div class="top-in">
     <img src="img/logo-h.png" alt="ФМРус">
     <div class="prog" id="prog"></div>
+    <div class="timer hidden" id="timer" aria-live="off">--:--</div>
   </div>
   <div class="bar"><i id="barfill"></i></div>
 </header>
 
 <div class="wrap">
   <h1>Особенности возделывания чечевицы</h1>
-  <p class="sub">Тест по материалам презентации. Введите ФИО и ответьте на все вопросы. Там, где указано «несколько ответов», отметьте все верные варианты.</p>
+  <p class="sub">Тест по материалам презентации. Там, где указано «несколько ответов», отметьте все верные варианты.</p>
   <hr class="rule">
 
-  <div id="loading" class="card">Загрузка вопросов…</div>
+  <div id="loading" class="card">Загрузка…</div>
 
-  <form id="form" class="hidden" novalidate>
+  <form id="startForm" class="hidden" novalidate>
     <div class="card" id="nameCard">
       <label class="name" for="fio">ФИО</label>
       <input type="text" id="fio" autocomplete="name" placeholder="Фамилия Имя Отчество" maxlength="150">
+      <ul class="rules">
+        <li>На тест отводится <b id="minutes">45</b> минут. Таймер запускается сразу после нажатия кнопки «Начать тест».</li>
+        <li>Когда время закончится, отмеченные ответы отправятся автоматически.</li>
+        <li>Пройти тест можно <b>один раз</b>. Если закрыть страницу, время всё равно идёт: вернитесь по той же ссылке и введите то же ФИО.</li>
+        <li>Не обновляйте страницу без необходимости и держите интернет включённым.</li>
+      </ul>
     </div>
-    <div id="questions"></div>
-    <button type="submit" id="send">Отправить ответы</button>
+    <button type="submit" id="startBtn">Начать тест</button>
+    <p class="msg" id="startMsg"></p>
+  </form>
+
+  <form id="form" class="hidden" novalidate>
+    <div class="notice" id="who"></div>
+    <div id="questions" style="margin-top:14px"></div>
+    <div class="saved" id="saved"></div>
+    <button type="submit" id="send">Завершить и отправить ответы</button>
     <p class="msg" id="msg"></p>
   </form>
 
+  <div id="already" class="card hidden">
+    <div class="thanks">Этот тест уже пройден.</div>
+    <p class="sub">Для этого ФИО попытка уже использована, повторно пройти тест нельзя. Если произошла ошибка, сообщите руководителю.</p>
+  </div>
+
   <div id="done" class="card result hidden">
     <img src="img/logo-h.png" alt="ФМРус" style="height:44px;margin-bottom:14px">
-    <div class="thanks">Спасибо! Ответы приняты.</div>
+    <div class="thanks" id="thanks">Спасибо! Ответы приняты.</div>
     <div class="big" id="score"></div>
     <div class="pc" id="percent"></div>
   </div>
@@ -103,12 +135,13 @@
 <footer>АО «ФМРус» · fmrus.ru</footer>
 
 <script>
+const QUIZ = "lentil";
 const API = "https://teysgklvfzzfdozdtqkd.supabase.co/rest/v1/rpc/";
 const KEY = "sb_publishable_Urb9ajGZ_a-G-uCnXAPLqw_6xNe6_jC";
 const H = { "apikey": KEY, "Authorization": "Bearer " + KEY, "Content-Type": "application/json" };
 
 const $ = (id) => document.getElementById(id);
-let QUESTIONS = [];
+let QUESTIONS = [], TOKEN = null, ENDS = 0, TOTAL_SEC = 0, TICK = null, SAVE_T = null, FINISHING = false, FINISHED = false, LAST_SAVED = "";
 
 function el(tag, cls, text) {
   const e = document.createElement(tag);
@@ -116,24 +149,62 @@ function el(tag, cls, text) {
   if (text != null) e.textContent = text;
   return e;
 }
+async function rpc(name, body) {
+  const r = await fetch(API + name, { method: "POST", headers: H, body: JSON.stringify(body || {}) });
+  const txt = await r.text();
+  let data = null; try { data = JSON.parse(txt); } catch (e) {}
+  if (!r.ok) { const err = new Error((data && data.message) || r.status); err.status = r.status; throw err; }
+  return data;
+}
 
-async function load() {
-  try {
-    const r = await fetch(API + "quiz_get", { method: "POST", headers: H, body: "{}" });
-    if (!r.ok) throw new Error(r.status);
-    QUESTIONS = await r.json();
-    if (!QUESTIONS.length) throw new Error("empty");
-    render();
-    $("loading").classList.add("hidden");
-    $("form").classList.remove("hidden");
-    updateProgress();
-  } catch (e) {
-    $("loading").textContent = "Не удалось загрузить тест. Обновите страницу или сообщите руководителю.";
+function init() {
+  $("loading").classList.add("hidden");
+  $("startForm").classList.remove("hidden");
+  const saved = (() => { try { return localStorage.getItem("quiz_name_" + QUIZ) || ""; } catch (e) { return ""; } })();
+  if (saved) $("fio").value = saved;
+}
+
+$("startForm").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const msg = $("startMsg"); msg.textContent = "";
+  const name = $("fio").value.trim().replace(/\s+/g, " ");
+  if (name.length < 3 || name.split(" ").length < 2) {
+    $("nameCard").classList.add("bad");
+    msg.textContent = "Введите ФИО полностью (минимум фамилию и имя).";
+    return;
   }
+  $("nameCard").classList.remove("bad");
+  const btn = $("startBtn"); btn.disabled = true; btn.textContent = "Запуск…";
+  try {
+    const res = await rpc("quiz_start", { p_name: name, p_quiz: QUIZ });
+    try { localStorage.setItem("quiz_name_" + QUIZ, name); } catch (e) {}
+    if (res.status === "done") { $("startForm").classList.add("hidden"); $("already").classList.remove("hidden"); return; }
+    begin(res, name);
+  } catch (e) {
+    btn.disabled = false; btn.textContent = "Начать тест";
+    msg.textContent = /ФИО/.test(e.message) ? "Введите ФИО полностью." : "Не удалось запустить тест. Проверьте интернет и нажмите ещё раз.";
+  }
+});
+
+function begin(res, name) {
+  QUESTIONS = res.questions; TOKEN = res.token;
+  TOTAL_SEC = res.total_seconds || res.seconds_left;
+  ENDS = performance.now() + res.seconds_left * 1000;
+  $("startForm").classList.add("hidden");
+  $("who").textContent = name + ". Время пошло, таймер вверху страницы.";
+  render();
+  restore(res.answers || {});
+  $("form").classList.remove("hidden");
+  $("timer").classList.remove("hidden");
+  updateProgress();
+  tick(); TICK = setInterval(tick, 500);
+  window.scrollTo({ top: 0 });
+  window.addEventListener("beforeunload", (e) => { if (!FINISHED) { e.preventDefault(); e.returnValue = ""; } });
 }
 
 function render() {
   const box = $("questions");
+  box.textContent = "";
   QUESTIONS.forEach((q, i) => {
     const card = el("div", "card");
     card.id = "q" + q.id;
@@ -149,7 +220,7 @@ function render() {
       inp.type = q.multi ? "checkbox" : "radio";
       inp.name = "q" + q.id;
       inp.value = k;
-      inp.addEventListener("change", updateProgress);
+      inp.addEventListener("change", onChange);
       lab.appendChild(inp);
       lab.appendChild(el("span", null, o));
       opts.appendChild(lab);
@@ -159,67 +230,120 @@ function render() {
   });
 }
 
+function restore(ans) {
+  QUESTIONS.forEach((q) => {
+    (ans[q.id] || []).forEach((k) => {
+      const inp = document.querySelector('input[name="q' + q.id + '"][value="' + k + '"]');
+      if (inp) inp.checked = true;
+    });
+  });
+  LAST_SAVED = JSON.stringify(collect(false).answers);
+}
+
+function onChange() { updateProgress(); clearTimeout(SAVE_T); SAVE_T = setTimeout(save, 700); }
+
 function updateProgress() {
-  if (!QUESTIONS.length) return;
   const done = QUESTIONS.filter((q) => document.querySelector('input[name="q' + q.id + '"]:checked')).length;
   $("prog").textContent = "Отвечено " + done + " из " + QUESTIONS.length;
   $("barfill").style.width = Math.round(100 * done / QUESTIONS.length) + "%";
 }
 
-function collect() {
-  const answers = {};
-  let firstMissing = null;
+function collect(mark) {
+  const answers = {}; let firstMissing = null;
   QUESTIONS.forEach((q) => {
     const sel = [...document.querySelectorAll('input[name="q' + q.id + '"]:checked')].map((x) => Number(x.value));
     answers[q.id] = sel;
     const card = $("q" + q.id);
-    if (!sel.length) { card.classList.add("bad"); if (!firstMissing) firstMissing = card; }
-    else card.classList.remove("bad");
+    if (mark) {
+      if (!sel.length) { card.classList.add("bad"); if (!firstMissing) firstMissing = card; }
+      else card.classList.remove("bad");
+    }
   });
   return { answers, firstMissing };
 }
 
-$("form").addEventListener("submit", async (ev) => {
-  ev.preventDefault();
-  const msg = $("msg");
-  msg.textContent = "";
-  const name = $("fio").value.trim();
-  if (name.length < 3 || name.split(/\s+/).length < 2) {
-    $("nameCard").classList.add("bad");
-    msg.textContent = "Введите ФИО полностью (минимум фамилию и имя).";
-    $("nameCard").scrollIntoView({ behavior: "smooth", block: "center" });
-    return;
-  }
-  $("nameCard").classList.remove("bad");
-  const { answers, firstMissing } = collect();
-  if (firstMissing) {
-    msg.textContent = "Ответьте на все вопросы. Незаполненные выделены красным.";
-    firstMissing.scrollIntoView({ behavior: "smooth", block: "center" });
-    return;
-  }
-  const btn = $("send");
-  btn.disabled = true;
-  btn.textContent = "Отправка…";
+async function save() {
+  if (FINISHING || FINISHED) return;
+  const { answers } = collect(false);
+  const js = JSON.stringify(answers);
+  if (js === LAST_SAVED) return;
   try {
-    const r = await fetch(API + "quiz_submit", {
-      method: "POST", headers: H,
-      body: JSON.stringify({ p_name: name, p_answers: answers })
-    });
-    if (!r.ok) throw new Error(r.status);
-    const res = await r.json();
-    $("form").classList.add("hidden");
+    const r = await rpc("quiz_save", { p_token: TOKEN, p_answers: answers });
+    LAST_SAVED = js;
+    $("saved").textContent = "Ответы сохранены";
+    if (r.status === "done") showResult(r);
+    else if (r.seconds_left != null) ENDS = performance.now() + r.seconds_left * 1000;
+  } catch (e) { $("saved").textContent = "Нет связи, ответы сохранятся при следующей попытке"; }
+}
+
+function fmt(sec) {
+  sec = Math.max(0, sec);
+  const m = Math.floor(sec / 60), s = sec % 60;
+  return String(m).padStart(2, "0") + ":" + String(s).padStart(2, "0");
+}
+function tick() {
+  const left = Math.ceil((ENDS - performance.now()) / 1000);
+  const t = $("timer");
+  t.textContent = fmt(left);
+  t.className = "timer" + (left <= 60 ? " crit" : left <= 300 ? " warn" : "");
+  if (left <= 0 && !FINISHING && !FINISHED) finish(true);
+}
+
+async function finish(auto) {
+  if (FINISHING || FINISHED) return;
+  const { answers, firstMissing } = collect(true);
+  if (!auto && firstMissing) {
+    if (!confirm("Не на все вопросы дан ответ. Завершить тест? Вернуться и изменить ответы после отправки будет нельзя.")) {
+      firstMissing.scrollIntoView({ behavior: "smooth", block: "center" });
+      return;
+    }
+  } else if (!auto) {
+    if (!confirm("Отправить ответы? Изменить их после отправки будет нельзя.")) return;
+  }
+  FINISHING = true; clearTimeout(SAVE_T);
+  const btn = $("send"); btn.disabled = true; btn.textContent = "Отправка…";
+  $("msg").textContent = "";
+  for (let attempt = 0; attempt < 6; attempt++) {
+    try {
+      const res = await rpc("quiz_finish", { p_token: TOKEN, p_answers: answers });
+      showResult(res, auto);
+      return;
+    } catch (e) {
+      $("msg").textContent = "Нет связи. Пробуем отправить ещё раз…";
+      await new Promise((r) => setTimeout(r, 2000));
+    }
+  }
+  FINISHING = false; btn.disabled = false; btn.textContent = "Завершить и отправить ответы";
+  $("msg").textContent = "Не удалось отправить. Проверьте интернет и нажмите кнопку ещё раз.";
+}
+
+function showResult(res, auto) {
+  FINISHED = true; FINISHING = false; clearInterval(TICK);
+  $("form").classList.add("hidden"); $("timer").classList.add("hidden");
+  if (res.score == null) {
+    $("thanks").textContent = "Время вышло, ответы отправлены.";
+    $("score").textContent = ""; $("percent").textContent = "Результат передан руководителю.";
+  } else {
+    $("thanks").textContent = (res.timeout || auto) ? "Время вышло, отмеченные ответы отправлены." : "Спасибо! Ответы приняты.";
     $("score").textContent = res.score + " из " + res.total;
     $("percent").textContent = "Правильных ответов: " + res.percent + "%";
-    $("done").classList.remove("hidden");
-    window.scrollTo({ top: 0, behavior: "smooth" });
-  } catch (e) {
-    btn.disabled = false;
-    btn.textContent = "Отправить ответы";
-    msg.textContent = "Не удалось отправить ответы. Проверьте интернет и нажмите кнопку ещё раз.";
   }
-});
+  $("done").classList.remove("hidden");
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
 
-load();
+$("form").addEventListener("submit", (ev) => { ev.preventDefault(); finish(false); });
+
+(async () => {
+  try {
+    const info = await rpc("quiz_info", { p_quiz: QUIZ });
+    if (!info || !info.count) throw new Error("empty");
+    $("minutes").textContent = info.minutes;
+    init();
+  } catch (e) {
+    $("loading").textContent = "Не удалось загрузить тест. Обновите страницу или сообщите руководителю.";
+  }
+})();
 </script>
 </body>
 </html>
