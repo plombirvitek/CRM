@@ -311,7 +311,12 @@ const mgrByName=n=>D.managers.find(m=>m.name===n);
 function viewersFor(name){const m=mgrByName(name);if(!m)return[];
   const u=[m.uid,...(m.leaders||[]).map(n=>(mgrByName(n)||{}).uid)];return[...new Set(u.filter(Boolean))];}
 const stamp=x=>{const n=new Date(),z=v=>String(v).padStart(2,'0');return z(n.getDate())+'.'+z(n.getMonth()+1)+'.'+n.getFullYear()+' '+z(n.getHours())+':'+z(n.getMinutes())+', '+ME.name+(x||'')};
-async function saveMeta(patch){D.meta={...D.meta,...patch};await put('stk/meta','upd',D.meta)}
+const nowHM=()=>{const n=new Date(),z=v=>String(v).padStart(2,'0');return z(n.getHours())+':'+z(n.getMinutes())};
+const asOf=(d,t)=>d?fdate(d)+(t?' '+t:''):'—';
+async function saveMeta(patch){
+  if(patch.stockDate)patch.stockTime=patch.stockDate===todayISO()?nowHM():'';
+  if(patch.dzDate)patch.dzTime=patch.dzDate===todayISO()?nowHM():'';
+  D.meta={...D.meta,...patch};await put('stk/meta','upd',D.meta)}
 
 /* ---------- расчёты ---------- */
 function calc(p,wi){let c=0,s=0,sold=0,free=0;
@@ -342,7 +347,7 @@ function render(){
 function stockPage(){
   const wi=whIdx(),all=D.stock.map(p=>calc(p,wi));
   const c=sum(all,x=>x.c),sold=sum(all,x=>x.sold),s=sum(all,x=>x.s),free=sum(all,x=>x.free),def=all.filter(x=>x.free<0).length;
-  return `<div class="head"><div><h2>Остатки СЗР по складам</h2><div class="sub">Состояние на ${D.meta.stockDate?fdate(D.meta.stockDate):'—'} · обновлено: ${esc(D.meta.stock||'—')} · единицы: литры / кг</div></div><div class="sp"></div>${accessPill()}${EDIT?'<button class="btn" data-act="import">Загрузить из 1С</button><button class="btn pri" data-act="add-stock">+ Добавить препарат</button>':''}</div>${flash()}
+  return `<div class="head"><div><h2>Остатки СЗР по складам</h2><div class="sub">Состояние на ${asOf(D.meta.stockDate,D.meta.stockTime)} · обновлено: ${esc(D.meta.stock||'—')} · единицы: литры / кг</div></div><div class="sp"></div>${accessPill()}${EDIT?'<button class="btn" data-act="import">Загрузить из 1С</button><button class="btn pri" data-act="add-stock">+ Добавить препарат</button>':''}</div>${flash()}
   <div class="kpis">
     <div class="kpi"><div class="l">Законтрактовано</div><div class="v">${fmt(c)}</div></div>
     <div class="kpi"><div class="l">Продано</div><div class="v">${fmt(sold)}</div><div class="s">${c?fmt(sold/c*100,0):0}% от контрактов</div></div>
@@ -397,7 +402,7 @@ function dzPage(){
   const real=sum(ms,x=>x.realized),dz=sum(ms,x=>x.dz),over=sum(ms,x=>x.over),paid=real-dz,pc=real>0?paid/real*100:null;
   if(ms.length<2&&S.dzView==='mgr')S.dzView='ctr';
   const brs=[...new Set(cs.map(c=>c.branch))],mg=[...new Set(cs.map(c=>c.manager))];
-  return `<div class="head"><div><h2>Дебиторская задолженность</h2><div class="sub">Контракты 2026 · по состоянию на ${D.meta.dzDate?fdate(D.meta.dzDate):'—'} · обновлено: ${esc(D.meta.dz||'—')} · суммы в тенге${SEESALL?'':' · показаны только ваши контрагенты'}</div></div><div class="sp"></div>${accessPill()}${SEESALL?`<button class="btn" data-act="dl-dz" ${S.dlBusy?'disabled':''}>${S.dlBusy?'Готовлю файл…':'Скачать Excel'}</button>`:''}${EDIT?'<button class="btn" data-act="import">Загрузить из 1С</button><button class="btn pri" data-act="add-ctr">+ Добавить контрагента</button>':''}</div>${flash()}
+  return `<div class="head"><div><h2>Дебиторская задолженность</h2><div class="sub">Контракты 2026 · по состоянию на ${asOf(D.meta.dzDate,D.meta.dzTime)} · обновлено: ${esc(D.meta.dz||'—')} · суммы в тенге${SEESALL?'':' · показаны только ваши контрагенты'}</div></div><div class="sp"></div>${accessPill()}${SEESALL?`<button class="btn" data-act="dl-dz" ${S.dlBusy?'disabled':''}>${S.dlBusy?'Готовлю файл…':'Скачать Excel'}</button>`:''}${EDIT?'<button class="btn" data-act="import">Загрузить из 1С</button><button class="btn pri" data-act="add-ctr">+ Добавить контрагента</button>':''}</div>${flash()}
   <div class="kpis">
     <div class="kpi"><div class="l">Остаток ДЗ</div><div class="v">${mln(dz)}<small>млн</small></div></div>
     <div class="kpi ${over>0?'bad':''}"><div class="l">В т.ч. просрочено</div><div class="v">${mln(over)}<small>млн</small></div><div class="s">${dz>0?fmt(over/dz*100,0):0}% от остатка ДЗ</div></div>
