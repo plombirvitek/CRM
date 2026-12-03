@@ -1084,7 +1084,7 @@ async function autoMany(a,list){
   if(list.parentName&&tot)toast('«'+a.client+'» — головная организация «'+list.parentName+'»: контакт записан подразделениям — '+list.map(farmLbl).join('; '));
   return tot;
 }
-async function autoContact(a,forced){
+async function autoContact(a,forced,force){
   if(!db||!a||!a.client||a.status!=='done')return 0;
   if(!farmIdx)await loadFarmIdx();
   const f0=forced||findFarm(a);
@@ -1103,7 +1103,7 @@ async function autoContact(a,forced){
     const sig=(a.id||'')+'|'+(a.result||'')+'|'+(a.contact||'')+'|'+(a.date||'');
     const patch={};
     const cur=o.stage||'none',ns=actStage(a);
-    if(o.stageAuto!==false&&SRANK[ns]>SRANK[cur]){patch.stage=ns;patch.stageAt=a.date?new Date(a.date+'T12:00:00').getTime():Date.now();patch.stagePrev=cur;patch.stageAuto=true}
+    if((force||o.stageAuto!==false)&&SRANK[ns]>SRANK[cur]){patch.stage=ns;patch.stageAt=a.date?new Date(a.date+'T12:00:00').getTime():Date.now();patch.stagePrev=cur;patch.stageAuto=true}
     if(o.lastActSig!==sig&&(!o.lastDate||a.date>=o.lastDate)){
       patch.last=(fdate(a.date)+' '+(a.manager||'')+(a.contact?', '+a.contact:'')).trim();
       if(a.result)patch.status=fdate(a.date)+': '+a.result;
@@ -1174,7 +1174,7 @@ async function stageApply(){
   if(stBusy||!stPlan||!stPlan.length)return;
   stBusy=true;render();
   let ok=0;
-  for(const it of stPlan){try{if(await autoContact(it.a,it.f))ok++}catch(e){}}
+  for(const it of stPlan){try{if(await autoContact(it.a,it.f,true))ok++}catch(e){}}
   stBusy=false;stPlan=null;
   toast('Этап обновлён у '+ok+' хозяйств');
   reloadIdx(600);render();
