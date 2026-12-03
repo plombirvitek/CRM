@@ -30,7 +30,7 @@ st=lambda a:{'done':'вып.','failed':'не вып.'}.get(a.get('status'),'пл
 ok=lambda s:bool((s or '').strip())
 kpi=lambda a:a.get('status')=='done' and ok(a.get('contact')) and ok(a.get('plan')) and ok(a.get('result'))
 CALL={'Звонок','WhatsApp','Другое'}
-order=['Жукашев Абай','Жигарь Василий','Жамбулов Саят','Бурковский Николай','Айтпаев Азамат','Бурковский Роман','Гладких Михаил','Орлов Александр','Екатеринский Вячеслав']
+order=['Жукашев Абай','Жигарь Василий','Жамбулов Саят','Бурковский Николай','Айтпаев Азамат','Бурковский Роман','Гладких Михаил','Орлов Александр','Екатеринский Вячеслав','Усманов Бекзат']
 mg=sorted({m for m,_,_ in acts},key=lambda m:(order.index(m) if m in order else 99,m))
 T=[]
 for m in mg:
