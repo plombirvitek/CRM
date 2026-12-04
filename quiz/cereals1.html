@@ -210,22 +210,6 @@ function begin(res, name) {
   window.addEventListener("beforeunload", (e) => { if (!FINISHED) { e.preventDefault(); e.returnValue = ""; } });
 }
 
-// Порядок вариантов перемешивается отдельно для каждой сессии, но не меняется при перезагрузке страницы.
-function seeded(str) {
-  let h = 1779033703 ^ str.length;
-  for (let i = 0; i < str.length; i++) { h = Math.imul(h ^ str.charCodeAt(i), 3432918353); h = (h << 13) | (h >>> 19); }
-  return function () {
-    h = Math.imul(h ^ (h >>> 16), 2246822507); h = Math.imul(h ^ (h >>> 13), 3266489909); h ^= h >>> 16;
-    return (h >>> 0) / 4294967296;
-  };
-}
-function shuffled(q) {
-  const arr = q.options.map((o, k) => [o, k]);
-  const rnd = seeded(String(TOKEN) + ":" + q.id);
-  for (let i = arr.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [arr[i], arr[j]] = [arr[j], arr[i]]; }
-  return arr;
-}
-
 function render() {
   const box = $("questions");
   box.textContent = "";
@@ -238,7 +222,7 @@ function render() {
     card.appendChild(head);
     card.appendChild(el("p", "hint", q.multi ? "Несколько ответов" : "Один ответ"));
     const opts = el("div", "opts");
-    shuffled(q).forEach(([o, k]) => {
+    q.options.forEach((o, k) => {
       const lab = el("label", "opt");
       const inp = document.createElement("input");
       inp.type = q.multi ? "checkbox" : "radio";
