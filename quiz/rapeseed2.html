@@ -38,6 +38,8 @@
 
   .card { border:1px solid var(--line); border-radius:10px; padding:16px 18px; margin-bottom:14px; background:#fff; }
   .card.bad { border-color:var(--err); box-shadow:0 0 0 1px var(--err) inset; }
+  .two { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+  @media (max-width:520px) { .two { grid-template-columns:1fr; } }
   label.name { display:block; font-weight:600; margin-bottom:8px; color:var(--burgundy); }
   input[type=text] { width:100%; padding:12px 13px; font:inherit; font-size:1.02rem; color:var(--black); border:1px solid var(--grey); border-radius:8px; background:#fff; }
   input[type=text]:focus { outline:2px solid var(--burgundy); border-color:var(--burgundy); }
@@ -100,12 +102,14 @@
 
   <form id="startForm" class="hidden" novalidate>
     <div class="card" id="nameCard">
-      <label class="name" for="fio">ФИО</label>
-      <input type="text" id="fio" autocomplete="name" placeholder="Фамилия Имя Отчество" maxlength="150">
+      <div class="two">
+        <div><label class="name" for="fn">Имя</label><input type="text" id="fn" autocomplete="given-name" maxlength="60"></div>
+        <div><label class="name" for="ln">Фамилия</label><input type="text" id="ln" autocomplete="family-name" maxlength="60"></div>
+      </div>
       <ul class="rules">
-        <li>На тест отводится <b id="minutes">…</b> минут (<b id="qcount">…</b> вопросов, по 2 минуты на вопрос). Таймер запускается сразу после ввода ФИО и нажатия кнопки «Начать тест».</li>
+        <li>На тест отводится <b id="minutes">…</b> минут (<b id="qcount">…</b> вопросов, по 2 минуты на вопрос). Таймер запускается сразу после ввода имени и фамилии и нажатия кнопки «Начать тест».</li>
         <li>Когда время закончится, отмеченные ответы отправятся автоматически.</li>
-        <li>Пройти тест можно <b>один раз</b>. Если закрыть страницу, время всё равно идёт: вернитесь по той же ссылке и введите то же ФИО.</li>
+        <li>Пройти тест можно <b>один раз</b>. Если закрыть страницу, время всё равно идёт: вернитесь по той же ссылке и введите то же имя и фамилию.</li>
         <li>Не обновляйте страницу без необходимости и держите интернет включённым.</li>
       </ul>
     </div>
@@ -123,7 +127,8 @@
 
   <div id="already" class="card hidden">
     <div class="thanks">Этот тест уже пройден.</div>
-    <p class="sub">Для этого ФИО попытка уже использована, повторно пройти тест нельзя. Если произошла ошибка, сообщите руководителю.</p>
+    <p class="sub"><a href="./" style="color:var(--burgundy);font-weight:500">← К списку тестов</a></p>
+    <p class="sub">Для этих имени и фамилии попытка уже использована, повторно пройти тест нельзя. Если произошла ошибка, сообщите руководителю.</p>
   </div>
 
   <div id="done" class="card result hidden">
@@ -131,6 +136,7 @@
     <div class="thanks" id="thanks">Спасибо! Ответы приняты.</div>
     <div class="big" id="score"></div>
     <div class="pc" id="percent"></div>
+    <p class="sub" style="margin-top:18px"><a href="./" style="color:var(--burgundy);font-weight:500">← К списку тестов: посмотреть, что осталось пройти</a></p>
   </div>
 </div>
 <footer>АО «ФМРус» · fmrus.ru</footer>
@@ -162,29 +168,29 @@ async function rpc(name, body) {
 function init() {
   $("loading").classList.add("hidden");
   $("startForm").classList.remove("hidden");
-  const saved = (() => { try { return localStorage.getItem("quiz_name_" + QUIZ) || ""; } catch (e) { return ""; } })();
-  if (saved) $("fio").value = saved;
+  try { $("fn").value = localStorage.getItem("quiz_first") || ""; $("ln").value = localStorage.getItem("quiz_last") || ""; } catch (e) {}
 }
 
 $("startForm").addEventListener("submit", async (ev) => {
   ev.preventDefault();
   const msg = $("startMsg"); msg.textContent = "";
-  const name = $("fio").value.trim().replace(/\s+/g, " ");
-  if (name.length < 3 || name.split(" ").length < 2) {
+  const fn = $("fn").value.trim().replace(/\s+/g, " "), ln = $("ln").value.trim().replace(/\s+/g, " ");
+  const name = fn + " " + ln;
+  if (fn.length < 2 || ln.length < 2) {
     $("nameCard").classList.add("bad");
-    msg.textContent = "Введите ФИО полностью (минимум фамилию и имя).";
+    msg.textContent = "Введите имя и фамилию.";
     return;
   }
   $("nameCard").classList.remove("bad");
   const btn = $("startBtn"); btn.disabled = true; btn.textContent = "Запуск…";
   try {
     const res = await rpc("quiz_start", { p_name: name, p_quiz: QUIZ });
-    try { localStorage.setItem("quiz_name_" + QUIZ, name); } catch (e) {}
+    try { localStorage.setItem("quiz_first", fn); localStorage.setItem("quiz_last", ln); } catch (e) {}
     if (res.status === "done") { $("startForm").classList.add("hidden"); $("already").classList.remove("hidden"); return; }
     begin(res, name);
   } catch (e) {
     btn.disabled = false; btn.textContent = "Начать тест";
-    msg.textContent = /ФИО/.test(e.message) ? "Введите ФИО полностью." : "Не удалось запустить тест. Проверьте интернет и нажмите ещё раз.";
+    msg.textContent = /ФИО/.test(e.message) ? "Введите имя и фамилию." : "Не удалось запустить тест. Проверьте интернет и нажмите ещё раз.";
   }
 });
 

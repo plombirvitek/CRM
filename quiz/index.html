@@ -79,6 +79,15 @@
   .notice { border-left:3px solid var(--orange); background:rgba(255,143,28,.08); padding:10px 14px; border-radius:6px; margin:14px 0 0; font-size:.95rem; }
   .saved { font-size:.78rem; color:var(--grey-text); text-align:right; margin:-6px 2px 10px; min-height:1em; }
 
+  .two { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+  @media (max-width:520px) { .two { grid-template-columns:1fr; } }
+  .who-msg { color:var(--err); min-height:1.2em; margin:8px 0 0; font-weight:500; }
+  .summary { margin:16px 0 4px; font-weight:600; color:var(--black); }
+  .badge { display:inline-block; font-size:.8rem; font-weight:600; padding:2px 10px; border-radius:20px; margin-left:8px; vertical-align:middle; white-space:nowrap; }
+  .badge.done { background:rgba(124,37,41,.1); color:var(--burgundy); }
+  .badge.run { background:rgba(255,143,28,.18); color:#8a4b00; }
+  .badge.todo { background:rgba(167,168,170,.2); color:var(--grey-text); }
+  a.test.is-done { background:rgba(124,37,41,.03); }
   .tests { display:grid; gap:14px; margin-top:6px; }
   a.test { display:block; text-decoration:none; color:inherit; border:1px solid var(--line); border-radius:12px; padding:18px 20px; background:#fff; transition:border-color .12s, background .12s; }
   a.test:hover { border-color:var(--burgundy); background:var(--tint); }
@@ -95,8 +104,17 @@
 </header>
 <div class="wrap">
   <h1>Тесты для менеджеров</h1>
-  <p class="sub">Выберите тему теста. Время на тест отсчитывается отдельно: по 2 минуты на вопрос, таймер запускается после ввода ФИО и нажатия кнопки «Начать тест». Каждый тест можно пройти один раз.</p>
+  <p class="sub">Введите имя и фамилию, чтобы увидеть, какие тесты вы уже прошли и какие остались, затем выберите тему. Время на тест отсчитывается отдельно: по 2 минуты на вопрос, таймер запускается после нажатия кнопки «Начать тест». Каждый тест можно пройти один раз.</p>
   <hr class="rule">
+  <form class="card" id="whoForm" novalidate>
+    <div class="two">
+      <div><label class="name" for="fn">Имя</label><input type="text" id="fn" autocomplete="given-name" maxlength="60"></div>
+      <div><label class="name" for="ln">Фамилия</label><input type="text" id="ln" autocomplete="family-name" maxlength="60"></div>
+    </div>
+    <button type="submit" id="whoBtn" style="margin-top:14px">Показать мои тесты</button>
+    <p class="who-msg" id="whoMsg"></p>
+  </form>
+  <div class="summary" id="summary"></div>
   <div class="tests" id="tests"></div>
 </div>
 <footer>АО «ФМРус» · fmrus.ru</footer>
@@ -111,17 +129,56 @@ const TESTS = [
 ];
 const API = "https://teysgklvfzzfdozdtqkd.supabase.co/rest/v1/rpc/";
 const KEY = "sb_publishable_Urb9ajGZ_a-G-uCnXAPLqw_6xNe6_jC";
-const box = document.getElementById("tests");
+const $ = (id) => document.getElementById(id);
+const H = { apikey: KEY, Authorization: "Bearer " + KEY, "Content-Type": "application/json" };
+const box = $("tests");
+const STATE = { name: "", status: null };
 TESTS.forEach((t) => {
   const a = document.createElement("a"); a.className = "test"; a.href = t.href;
   const go = document.createElement("span"); go.className = "go"; go.textContent = "→";
   const h = document.createElement("h2"); h.textContent = t.title;
+  const b = document.createElement("span"); b.className = "badge todo"; b.hidden = true; h.appendChild(b);
   const p = document.createElement("p"); p.textContent = t.desc;
   const m = document.createElement("div"); m.className = "meta"; m.textContent = "…";
-  a.append(go, h, p, m); box.appendChild(a); t.meta = m;
-  fetch(API + "quiz_info", { method: "POST", headers: { apikey: KEY, Authorization: "Bearer " + KEY, "Content-Type": "application/json" }, body: JSON.stringify({ p_quiz: t.quiz }) })
+  a.append(go, h, p, m); box.appendChild(a); t.meta = m; t.a = a; t.badge = b;
+  fetch(API + "quiz_info", { method: "POST", headers: H, body: JSON.stringify({ p_quiz: t.quiz }) })
     .then((r) => r.json()).then((i) => { m.textContent = i && i.count ? i.count + " вопросов · " + i.minutes + " минут" : ""; }).catch(() => { m.textContent = ""; });
 });
+function paint() {
+  const st = STATE.status;
+  let done = 0;
+  TESTS.forEach((t) => {
+    t.a.classList.remove("is-done");
+    if (!st) { t.badge.hidden = true; return; }
+    const v = st[t.quiz];
+    t.badge.hidden = false;
+    if (v === "done") { t.badge.className = "badge done"; t.badge.textContent = "Пройден"; t.a.classList.add("is-done"); done++; }
+    else if (v === "running") { t.badge.className = "badge run"; t.badge.textContent = "Начат, время идёт"; }
+    else { t.badge.className = "badge todo"; t.badge.textContent = "Не пройден"; }
+  });
+  $("summary").textContent = st ? STATE.name + ": пройдено " + done + " из " + TESTS.length + (done < TESTS.length ? ", осталось " + (TESTS.length - done) : ". Все тесты пройдены.") : "";
+}
+async function load(fn, ln) {
+  const name = fn + " " + ln;
+  const r = await fetch(API + "quiz_status", { method: "POST", headers: H, body: JSON.stringify({ p_name: name }) });
+  if (!r.ok) throw new Error(r.status);
+  STATE.name = fn + " " + ln; STATE.status = await r.json(); paint();
+}
+$("whoForm").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const fn = $("fn").value.trim().replace(/\s+/g, " "), ln = $("ln").value.trim().replace(/\s+/g, " ");
+  const msg = $("whoMsg"); msg.textContent = "";
+  if (fn.length < 2 || ln.length < 2) { msg.textContent = "Введите имя и фамилию."; return; }
+  try { localStorage.setItem("quiz_first", fn); localStorage.setItem("quiz_last", ln); } catch (e) {}
+  const btn = $("whoBtn"); btn.disabled = true;
+  try { await load(fn, ln); } catch (e) { msg.textContent = "Не удалось загрузить список. Проверьте интернет и попробуйте ещё раз."; }
+  btn.disabled = false;
+});
+try {
+  const fn = localStorage.getItem("quiz_first") || "", ln = localStorage.getItem("quiz_last") || "";
+  $("fn").value = fn; $("ln").value = ln;
+  if (fn && ln) load(fn, ln).catch(() => {});
+} catch (e) {}
 </script>
 </body>
 </html>
