@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Тесты для менеджеров | ФМРус | ФМРус</title>
+<style>
+  @font-face { font-family:"TT Firs Neue"; src:url("fonts/TTFirsNeue-Regular.ttf") format("truetype"); font-weight:400; font-display:swap; }
+  @font-face { font-family:"TT Firs Neue"; src:url("fonts/TTFirsNeue-Medium.ttf") format("truetype"); font-weight:500; font-display:swap; }
+  @font-face { font-family:"TT Firs Neue"; src:url("fonts/TTFirsNeue-DemiBold.ttf") format("truetype"); font-weight:600 700; font-display:swap; }
+
+  :root {
+    --burgundy:#7C2529;      /* Pantone 1815 C */
+    --burgundy-dark:#611b1f;
+    --grey:#A7A8AA;          /* Cool Gray 6 C */
+    --grey-text:#63666A;     /* Cool Gray 10 C, только для текста */
+    --black:#262127;         /* Black 3 C */
+    --orange:#FF8F1C;        /* Pantone 1495 C, небольшие акценты */
+    --tint:rgba(124,37,41,.06);
+    --line:rgba(167,168,170,.55);
+    --err:#BF2C19;
+  }
+  * { box-sizing:border-box; }
+  html { scroll-padding-top: 84px; }
+  body { margin:0; font-family:"TT Firs Neue", "Segoe UI", Arial, sans-serif; font-weight:400; background:#fff; color:var(--black); line-height:1.45; }
+
+  header.top { position:sticky; top:0; z-index:5; background:#fff; border-bottom:1px solid var(--line); }
+  .top-in { max-width:780px; margin:0 auto; padding:10px 16px; display:flex; align-items:center; justify-content:space-between; gap:14px; }
+  .top-in img { height:34px; width:auto; display:block; }
+  .prog { font-size:.85rem; color:var(--grey-text); white-space:nowrap; font-weight:500; }
+  .bar { height:3px; background:var(--tint); }
+  .bar i { display:block; height:100%; width:0; background:var(--orange); transition:width .25s; }
+
+  .wrap { max-width:780px; margin:0 auto; padding:26px 16px 70px; }
+  h1 { font-size:1.75rem; font-weight:700; color:var(--burgundy); margin:0 0 6px; line-height:1.2; letter-spacing:-.2px; }
+  .sub { color:var(--grey-text); margin:0 0 6px; }
+  .rule { height:2px; background:var(--burgundy); width:64px; margin:14px 0 22px; border:0; }
+
+  .card { border:1px solid var(--line); border-radius:10px; padding:16px 18px; margin-bottom:14px; background:#fff; }
+  .card.bad { border-color:var(--err); box-shadow:0 0 0 1px var(--err) inset; }
+  label.name { display:block; font-weight:600; margin-bottom:8px; color:var(--burgundy); }
+  input[type=text] { width:100%; padding:12px 13px; font:inherit; font-size:1.02rem; color:var(--black); border:1px solid var(--grey); border-radius:8px; background:#fff; }
+  input[type=text]:focus { outline:2px solid var(--burgundy); border-color:var(--burgundy); }
+
+  .qhead { display:flex; gap:12px; align-items:baseline; margin:0 0 4px; }
+  .qnum { flex:none; font-weight:700; color:var(--burgundy); font-size:1.05rem; min-width:1.6em; }
+  .qt { margin:0; font-weight:600; font-size:1.02rem; }
+  .hint { font-size:.82rem; color:var(--grey-text); margin:0 0 8px 2.1em; }
+  .opts { margin-left:0; }
+  .opt { display:flex; gap:11px; align-items:flex-start; padding:10px 12px; border:1px solid var(--line); border-radius:8px; margin-top:8px; cursor:pointer; transition:background .12s,border-color .12s; }
+  .opt:hover { background:var(--tint); }
+  .opt:has(input:checked) { border-color:var(--burgundy); background:var(--tint); }
+  .opt input { margin-top:3px; width:18px; height:18px; flex:none; accent-color:var(--burgundy); }
+  .opt span { flex:1; }
+
+  button { background:var(--burgundy); color:#fff; border:0; padding:14px 22px; font:inherit; font-weight:600; font-size:1.05rem; border-radius:10px; cursor:pointer; width:100%; letter-spacing:.2px; }
+  button:hover { background:var(--burgundy-dark); }
+  button:disabled { opacity:.6; cursor:default; }
+  .msg { color:var(--err); margin:10px 0 0; min-height:1.3em; font-weight:500; }
+
+  .result { text-align:center; padding:34px 18px 30px; }
+  .result img { height:150px; width:auto; }
+  .big { font-size:3.2rem; font-weight:700; color:var(--burgundy); margin:10px 0 2px; line-height:1.1; }
+  .pc { color:var(--grey-text); font-size:1.1rem; }
+  .thanks { font-weight:600; font-size:1.15rem; margin-top:6px; }
+  footer { max-width:780px; margin:0 auto; padding:0 16px 30px; color:var(--grey); font-size:.8rem; }
+  .hidden { display:none; }
+
+  .timer { display:flex; align-items:center; gap:8px; font-weight:700; font-size:1.15rem; color:var(--burgundy); font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .timer::before { content:""; width:9px; height:9px; border-radius:50%; background:var(--orange); }
+  .timer.warn { color:#B45F00; }
+  .timer.warn::before { background:var(--orange); }
+  .timer.crit { color:var(--err); animation:blink 1s steps(2,start) infinite; }
+  .timer.crit::before { background:var(--err); }
+  @keyframes blink { 50% { opacity:.55; } }
+  .rules { margin:10px 0 0; padding-left:1.2em; color:var(--grey-text); }
+  .rules li { margin:4px 0; }
+  .rules b { color:var(--black); }
+  .notice { border-left:3px solid var(--orange); background:rgba(255,143,28,.08); padding:10px 14px; border-radius:6px; margin:14px 0 0; font-size:.95rem; }
+  .saved { font-size:.78rem; color:var(--grey-text); text-align:right; margin:-6px 2px 10px; min-height:1em; }
+
+  .tests { display:grid; gap:14px; margin-top:6px; }
+  a.test { display:block; text-decoration:none; color:inherit; border:1px solid var(--line); border-radius:12px; padding:18px 20px; background:#fff; transition:border-color .12s, background .12s; }
+  a.test:hover { border-color:var(--burgundy); background:var(--tint); }
+  a.test h2 { margin:0 0 4px; font-size:1.2rem; color:var(--burgundy); line-height:1.25; }
+  a.test p { margin:0; color:var(--grey-text); }
+  a.test .meta { margin-top:10px; font-size:.9rem; font-weight:500; color:var(--black); }
+  a.test .go { float:right; color:var(--orange); font-weight:700; font-size:1.3rem; }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="top-in"><img src="img/logo-h.png" alt="ФМРус"></div>
+  <div class="bar"></div>
+</header>
+<div class="wrap">
+  <h1>Тесты для менеджеров</h1>
+  <p class="sub">Выберите тему теста. Время на тест отсчитывается отдельно: по 2 минуты на вопрос, таймер запускается после ввода ФИО и нажатия кнопки «Начать тест». Каждый тест можно пройти один раз.</p>
+  <hr class="rule">
+  <div class="tests" id="tests"></div>
+</div>
+<footer>АО «ФМРус» · fmrus.ru</footer>
+<script>
+const TESTS = [
+  { quiz: "sunflower", href: "sunflower.html", title: "Особенности возделывания подсолнечника", desc: "Почвенные и страховые гербициды, граминициды, болезни и защита подсолнечника." },
+  { quiz: "lentil", href: "lentil.html", title: "Особенности возделывания чечевицы", desc: "Ботаника, болезни, вредители и защита чечевицы." }
+];
+const API = "https://teysgklvfzzfdozdtqkd.supabase.co/rest/v1/rpc/";
+const KEY = "sb_publishable_Urb9ajGZ_a-G-uCnXAPLqw_6xNe6_jC";
+const box = document.getElementById("tests");
+TESTS.forEach((t) => {
+  const a = document.createElement("a"); a.className = "test"; a.href = t.href;
+  const go = document.createElement("span"); go.className = "go"; go.textContent = "→";
+  const h = document.createElement("h2"); h.textContent = t.title;
+  const p = document.createElement("p"); p.textContent = t.desc;
+  const m = document.createElement("div"); m.className = "meta"; m.textContent = "…";
+  a.append(go, h, p, m); box.appendChild(a); t.meta = m;
+  fetch(API + "quiz_info", { method: "POST", headers: { apikey: KEY, Authorization: "Bearer " + KEY, "Content-Type": "application/json" }, body: JSON.stringify({ p_quiz: t.quiz }) })
+    .then((r) => r.json()).then((i) => { m.textContent = i && i.count ? i.count + " вопросов · " + i.minutes + " минут" : ""; }).catch(() => { m.textContent = ""; });
+});
+</script>
+</body>
+</html>

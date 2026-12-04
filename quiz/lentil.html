@@ -91,6 +91,7 @@
 </header>
 
 <div class="wrap">
+  <p class="sub" style="margin-bottom:10px"><a href="./" style="color:var(--burgundy);text-decoration:none;font-weight:500">← Все тесты</a></p>
   <h1>Особенности возделывания чечевицы</h1>
   <p class="sub">Тест по материалам презентации. Там, где указано «несколько ответов», отметьте все верные варианты.</p>
   <hr class="rule">
@@ -102,7 +103,7 @@
       <label class="name" for="fio">ФИО</label>
       <input type="text" id="fio" autocomplete="name" placeholder="Фамилия Имя Отчество" maxlength="150">
       <ul class="rules">
-        <li>На тест отводится <b id="minutes">45</b> минут. Таймер запускается сразу после нажатия кнопки «Начать тест».</li>
+        <li>На тест отводится <b id="minutes">…</b> минут (<b id="qcount">…</b> вопросов, по 2 минуты на вопрос). Таймер запускается сразу после ввода ФИО и нажатия кнопки «Начать тест».</li>
         <li>Когда время закончится, отмеченные ответы отправятся автоматически.</li>
         <li>Пройти тест можно <b>один раз</b>. Если закрыть страницу, время всё равно идёт: вернитесь по той же ссылке и введите то же ФИО.</li>
         <li>Не обновляйте страницу без необходимости и держите интернет включённым.</li>
@@ -340,7 +341,7 @@ $("form").addEventListener("submit", (ev) => { ev.preventDefault(); finish(false
   try {
     const info = await rpc("quiz_info", { p_quiz: QUIZ });
     if (!info || !info.count) throw new Error("empty");
-    $("minutes").textContent = info.minutes;
+    $("minutes").textContent = info.minutes; $("qcount").textContent = info.count;
     init();
   } catch (e) {
     $("loading").textContent = "Не удалось загрузить тест. Обновите страницу или сообщите руководителю.";
