@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Тест: Зерновые: гербициды | ФМРус</title>
+<style>
+  @font-face { font-family:"TT Firs Neue"; src:url("fonts/TTFirsNeue-Regular.ttf") format("truetype"); font-weight:400; font-display:swap; }
+  @font-face { font-family:"TT Firs Neue"; src:url("fonts/TTFirsNeue-Medium.ttf") format("truetype"); font-weight:500; font-display:swap; }
+  @font-face { font-family:"TT Firs Neue"; src:url("fonts/TTFirsNeue-DemiBold.ttf") format("truetype"); font-weight:600 700; font-display:swap; }
+
+  :root {
+    --burgundy:#7C2529;      /* Pantone 1815 C */
+    --burgundy-dark:#611b1f;
+    --grey:#A7A8AA;          /* Cool Gray 6 C */
+    --grey-text:#63666A;     /* Cool Gray 10 C, только для текста */
+    --black:#262127;         /* Black 3 C */
+    --orange:#FF8F1C;        /* Pantone 1495 C, небольшие акценты */
+    --tint:rgba(124,37,41,.06);
+    --line:rgba(167,168,170,.55);
+    --err:#BF2C19;
+  }
+  * { box-sizing:border-box; }
+  html { scroll-padding-top: 84px; }
+  body { margin:0; font-family:"TT Firs Neue", "Segoe UI", Arial, sans-serif; font-weight:400; background:#fff; color:var(--black); line-height:1.45; }
+
+  header.top { position:sticky; top:0; z-index:5; background:#fff; border-bottom:1px solid var(--line); }
+  .top-in { max-width:780px; margin:0 auto; padding:10px 16px; display:flex; align-items:center; justify-content:space-between; gap:14px; }
+  .top-in img { height:34px; width:auto; display:block; }
+  .prog { font-size:.85rem; color:var(--grey-text); white-space:nowrap; font-weight:500; }
+  .bar { height:3px; background:var(--tint); }
+  .bar i { display:block; height:100%; width:0; background:var(--orange); transition:width .25s; }
+
+  .wrap { max-width:780px; margin:0 auto; padding:26px 16px 70px; }
+  h1 { font-size:1.75rem; font-weight:700; color:var(--burgundy); margin:0 0 6px; line-height:1.2; letter-spacing:-.2px; }
+  .sub { color:var(--grey-text); margin:0 0 6px; }
+  .rule { height:2px; background:var(--burgundy); width:64px; margin:14px 0 22px; border:0; }
+
+  .card { border:1px solid var(--line); border-radius:10px; padding:16px 18px; margin-bottom:14px; background:#fff; }
+  .card.bad { border-color:var(--err); box-shadow:0 0 0 1px var(--err) inset; }
+  label.name { display:block; font-weight:600; margin-bottom:8px; color:var(--burgundy); }
+  input[type=text] { width:100%; padding:12px 13px; font:inherit; font-size:1.02rem; color:var(--black); border:1px solid var(--grey); border-radius:8px; background:#fff; }
+  input[type=text]:focus { outline:2px solid var(--burgundy); border-color:var(--burgundy); }
+
+  .qhead { display:flex; gap:12px; align-items:baseline; margin:0 0 4px; }
+  .qnum { flex:none; font-weight:700; color:var(--burgundy); font-size:1.05rem; min-width:1.6em; }
+  .qt { margin:0; font-weight:600; font-size:1.02rem; }
+  .hint { font-size:.82rem; color:var(--grey-text); margin:0 0 8px 2.1em; }
+  .opts { margin-left:0; }
+  .opt { display:flex; gap:11px; align-items:flex-start; padding:10px 12px; border:1px solid var(--line); border-radius:8px; margin-top:8px; cursor:pointer; transition:background .12s,border-color .12s; }
+  .opt:hover { background:var(--tint); }
+  .opt:has(input:checked) { border-color:var(--burgundy); background:var(--tint); }
+  .opt input { margin-top:3px; width:18px; height:18px; flex:none; accent-color:var(--burgundy); }
+  .opt span { flex:1; }
+
+  button { background:var(--burgundy); color:#fff; border:0; padding:14px 22px; font:inherit; font-weight:600; font-size:1.05rem; border-radius:10px; cursor:pointer; width:100%; letter-spacing:.2px; }
+  button:hover { background:var(--burgundy-dark); }
+  button:disabled { opacity:.6; cursor:default; }
+  .msg { color:var(--err); margin:10px 0 0; min-height:1.3em; font-weight:500; }
+
+  .result { text-align:center; padding:34px 18px 30px; }
+  .result img { height:150px; width:auto; }
+  .big { font-size:3.2rem; font-weight:700; color:var(--burgundy); margin:10px 0 2px; line-height:1.1; }
+  .pc { color:var(--grey-text); font-size:1.1rem; }
+  .thanks { font-weight:600; font-size:1.15rem; margin-top:6px; }
+  footer { max-width:780px; margin:0 auto; padding:0 16px 30px; color:var(--grey); font-size:.8rem; }
+  .hidden { display:none; }
+
+  .timer { display:flex; align-items:center; gap:8px; font-weight:700; font-size:1.15rem; color:var(--burgundy); font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .timer::before { content:""; width:9px; height:9px; border-radius:50%; background:var(--orange); }
+  .timer.warn { color:#B45F00; }
+  .timer.warn::before { background:var(--orange); }
+  .timer.crit { color:var(--err); animation:blink 1s steps(2,start) infinite; }
+  .timer.crit::before { background:var(--err); }
+  @keyframes blink { 50% { opacity:.55; } }
+  .rules { margin:10px 0 0; padding-left:1.2em; color:var(--grey-text); }
+  .rules li { margin:4px 0; }
+  .rules b { color:var(--black); }
+  .notice { border-left:3px solid var(--orange); background:rgba(255,143,28,.08); padding:10px 14px; border-radius:6px; margin:14px 0 0; font-size:.95rem; }
+  .saved { font-size:.78rem; color:var(--grey-text); text-align:right; margin:-6px 2px 10px; min-height:1em; }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="top-in">
+    <img src="img/logo-h.png" alt="ФМРус">
+    <div class="prog" id="prog"></div>
+    <div class="timer hidden" id="timer" aria-live="off">--:--</div>
+  </div>
+  <div class="bar"><i id="barfill"></i></div>
+</header>
+
+<div class="wrap">
+  <p class="sub" style="margin-bottom:10px"><a href="./" style="color:var(--burgundy);text-decoration:none;font-weight:500">← Все тесты</a></p>
+  <h1>Зерновые: гербициды</h1>
+  <p class="sub">Тест по материалам презентации. Там, где указано «несколько ответов», отметьте все верные варианты.</p>
+  <hr class="rule">
+
+  <div id="loading" class="card">Загрузка…</div>
+
+  <form id="startForm" class="hidden" novalidate>
+    <div class="card" id="nameCard">
+      <label class="name" for="fio">ФИО</label>
+      <input type="text" id="fio" autocomplete="name" placeholder="Фамилия Имя Отчество" maxlength="150">
+      <ul class="rules">
+        <li>На тест отводится <b id="minutes">…</b> минут (<b id="qcount">…</b> вопросов, по 2 минуты на вопрос). Таймер запускается сразу после ввода ФИО и нажатия кнопки «Начать тест».</li>
+        <li>Когда время закончится, отмеченные ответы отправятся автоматически.</li>
+        <li>Пройти тест можно <b>один раз</b>. Если закрыть страницу, время всё равно идёт: вернитесь по той же ссылке и введите то же ФИО.</li>
+        <li>Не обновляйте страницу без необходимости и держите интернет включённым.</li>
+      </ul>
+    </div>
+    <button type="submit" id="startBtn">Начать тест</button>
+    <p class="msg" id="startMsg"></p>
+  </form>
+
+  <form id="form" class="hidden" novalidate>
+    <div class="notice" id="who"></div>
+    <div id="questions" style="margin-top:14px"></div>
+    <div class="saved" id="saved"></div>
+    <button type="submit" id="send">Завершить и отправить ответы</button>
+    <p class="msg" id="msg"></p>
+  </form>
+
+  <div id="already" class="card hidden">
+    <div class="thanks">Этот тест уже пройден.</div>
+    <p class="sub">Для этого ФИО попытка уже использована, повторно пройти тест нельзя. Если произошла ошибка, сообщите руководителю.</p>
+  </div>
+
+  <div id="done" class="card result hidden">
+    <img src="img/logo-h.png" alt="ФМРус" style="height:44px;margin-bottom:14px">
+    <div class="thanks" id="thanks">Спасибо! Ответы приняты.</div>
+    <div class="big" id="score"></div>
+    <div class="pc" id="percent"></div>
+  </div>
+</div>
+<footer>АО «ФМРус» · fmrus.ru</footer>
+
+<script>
+const QUIZ = "cereals2";
+const API = "https://teysgklvfzzfdozdtqkd.supabase.co/rest/v1/rpc/";
+const KEY = "sb_publishable_Urb9ajGZ_a-G-uCnXAPLqw_6xNe6_jC";
+const H = { "apikey": KEY, "Authorization": "Bearer " + KEY, "Content-Type": "application/json" };
+
+const $ = (id) => document.getElementById(id);
+let LAST_SYNC = 0;
+let QUESTIONS = [], TOKEN = null, ENDS = 0, TOTAL_SEC = 0, TICK = null, SAVE_T = null, FINISHING = false, FINISHED = false, LAST_SAVED = "";
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = text;
+  return e;
+}
+async function rpc(name, body) {
+  const r = await fetch(API + name, { method: "POST", headers: H, body: JSON.stringify(body || {}) });
+  const txt = await r.text();
+  let data = null; try { data = JSON.parse(txt); } catch (e) {}
+  if (!r.ok) { const err = new Error((data && data.message) || r.status); err.status = r.status; throw err; }
+  return data;
+}
+
+function init() {
+  $("loading").classList.add("hidden");
+  $("startForm").classList.remove("hidden");
+  const saved = (() => { try { return localStorage.getItem("quiz_name_" + QUIZ) || ""; } catch (e) { return ""; } })();
+  if (saved) $("fio").value = saved;
+}
+
+$("startForm").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const msg = $("startMsg"); msg.textContent = "";
+  const name = $("fio").value.trim().replace(/\s+/g, " ");
+  if (name.length < 3 || name.split(" ").length < 2) {
+    $("nameCard").classList.add("bad");
+    msg.textContent = "Введите ФИО полностью (минимум фамилию и имя).";
+    return;
+  }
+  $("nameCard").classList.remove("bad");
+  const btn = $("startBtn"); btn.disabled = true; btn.textContent = "Запуск…";
+  try {
+    const res = await rpc("quiz_start", { p_name: name, p_quiz: QUIZ });
+    try { localStorage.setItem("quiz_name_" + QUIZ, name); } catch (e) {}
+    if (res.status === "done") { $("startForm").classList.add("hidden"); $("already").classList.remove("hidden"); return; }
+    begin(res, name);
+  } catch (e) {
+    btn.disabled = false; btn.textContent = "Начать тест";
+    msg.textContent = /ФИО/.test(e.message) ? "Введите ФИО полностью." : "Не удалось запустить тест. Проверьте интернет и нажмите ещё раз.";
+  }
+});
+
+function begin(res, name) {
+  QUESTIONS = res.questions; TOKEN = res.token;
+  TOTAL_SEC = res.total_seconds || res.seconds_left;
+  ENDS = performance.now() + res.seconds_left * 1000;
+  $("startForm").classList.add("hidden");
+  $("who").textContent = name + ". Время пошло, таймер вверху страницы.";
+  render();
+  restore(res.answers || {});
+  $("form").classList.remove("hidden");
+  $("timer").classList.remove("hidden");
+  updateProgress();
+  tick(); TICK = setInterval(tick, 500);
+  window.scrollTo({ top: 0 });
+  window.addEventListener("beforeunload", (e) => { if (!FINISHED) { e.preventDefault(); e.returnValue = ""; } });
+}
+
+function render() {
+  const box = $("questions");
+  box.textContent = "";
+  QUESTIONS.forEach((q, i) => {
+    const card = el("div", "card");
+    card.id = "q" + q.id;
+    const head = el("div", "qhead");
+    head.appendChild(el("span", "qnum", (i + 1) + "."));
+    head.appendChild(el("p", "qt", q.text));
+    card.appendChild(head);
+    card.appendChild(el("p", "hint", q.multi ? "Несколько ответов" : "Один ответ"));
+    const opts = el("div", "opts");
+    q.options.forEach((o, k) => {
+      const lab = el("label", "opt");
+      const inp = document.createElement("input");
+      inp.type = q.multi ? "checkbox" : "radio";
+      inp.name = "q" + q.id;
+      inp.value = k;
+      inp.addEventListener("change", onChange);
+      lab.appendChild(inp);
+      lab.appendChild(el("span", null, o));
+      opts.appendChild(lab);
+    });
+    card.appendChild(opts);
+    box.appendChild(card);
+  });
+}
+
+function restore(ans) {
+  QUESTIONS.forEach((q) => {
+    (ans[q.id] || []).forEach((k) => {
+      const inp = document.querySelector('input[name="q' + q.id + '"][value="' + k + '"]');
+      if (inp) inp.checked = true;
+    });
+  });
+  LAST_SAVED = JSON.stringify(collect(false).answers);
+}
+
+function onChange() { updateProgress(); clearTimeout(SAVE_T); SAVE_T = setTimeout(() => save(false), 700); }
+
+function updateProgress() {
+  const done = QUESTIONS.filter((q) => document.querySelector('input[name="q' + q.id + '"]:checked')).length;
+  $("prog").textContent = "Отвечено " + done + " из " + QUESTIONS.length;
+  $("barfill").style.width = Math.round(100 * done / QUESTIONS.length) + "%";
+}
+
+function collect(mark) {
+  const answers = {}; let firstMissing = null;
+  QUESTIONS.forEach((q) => {
+    const sel = [...document.querySelectorAll('input[name="q' + q.id + '"]:checked')].map((x) => Number(x.value));
+    answers[q.id] = sel;
+    const card = $("q" + q.id);
+    if (mark) {
+      if (!sel.length) { card.classList.add("bad"); if (!firstMissing) firstMissing = card; }
+      else card.classList.remove("bad");
+    }
+  });
+  return { answers, firstMissing };
+}
+
+async function save(force) {
+  if (FINISHING || FINISHED) return;
+  const { answers } = collect(false);
+  const js = JSON.stringify(answers);
+  if (js === LAST_SAVED && !force) return;
+  try {
+    const r = await rpc("quiz_save", { p_token: TOKEN, p_answers: answers });
+    LAST_SAVED = js;
+    $("saved").textContent = "Ответы сохранены";
+    if (r.status === "done") showResult(r);
+    else if (r.seconds_left != null) ENDS = performance.now() + r.seconds_left * 1000;
+  } catch (e) { $("saved").textContent = "Нет связи, ответы сохранятся при следующей попытке"; }
+}
+
+function fmt(sec) {
+  sec = Math.max(0, sec);
+  const m = Math.floor(sec / 60), s = sec % 60;
+  return String(m).padStart(2, "0") + ":" + String(s).padStart(2, "0");
+}
+function tick() {
+  const left = Math.ceil((ENDS - performance.now()) / 1000);
+  const t = $("timer");
+  t.textContent = fmt(left);
+  t.className = "timer" + (left <= 60 ? " crit" : left <= 300 ? " warn" : "");
+  if (left <= 0 && !FINISHING && !FINISHED) { finish(true); return; }
+  if (performance.now() - LAST_SYNC > 20000 && !FINISHING && !FINISHED) { LAST_SYNC = performance.now(); save(true); }
+}
+
+async function finish(auto) {
+  if (FINISHING || FINISHED) return;
+  const { answers, firstMissing } = collect(true);
+  if (!auto && firstMissing) {
+    if (!confirm("Не на все вопросы дан ответ. Завершить тест? Вернуться и изменить ответы после отправки будет нельзя.")) {
+      firstMissing.scrollIntoView({ behavior: "smooth", block: "center" });
+      return;
+    }
+  } else if (!auto) {
+    if (!confirm("Отправить ответы? Изменить их после отправки будет нельзя.")) return;
+  }
+  FINISHING = true; clearTimeout(SAVE_T);
+  const btn = $("send"); btn.disabled = true; btn.textContent = "Отправка…";
+  $("msg").textContent = "";
+  for (let attempt = 0; attempt < 6; attempt++) {
+    try {
+      const res = await rpc("quiz_finish", { p_token: TOKEN, p_answers: answers });
+      showResult(res, auto);
+      return;
+    } catch (e) {
+      $("msg").textContent = "Нет связи. Пробуем отправить ещё раз…";
+      await new Promise((r) => setTimeout(r, 2000));
+    }
+  }
+  FINISHING = false; btn.disabled = false; btn.textContent = "Завершить и отправить ответы";
+  $("msg").textContent = "Не удалось отправить. Проверьте интернет и нажмите кнопку ещё раз.";
+}
+
+function showResult(res, auto) {
+  FINISHED = true; FINISHING = false; clearInterval(TICK);
+  $("form").classList.add("hidden"); $("timer").classList.add("hidden");
+  if (res.score == null) {
+    $("thanks").textContent = "Время вышло, ответы отправлены.";
+    $("score").textContent = ""; $("percent").textContent = "Результат передан руководителю.";
+  } else {
+    $("thanks").textContent = (res.timeout || auto) ? "Время вышло, отмеченные ответы отправлены." : "Спасибо! Ответы приняты.";
+    $("score").textContent = res.score + " из " + res.total;
+    $("percent").textContent = "Правильных ответов: " + res.percent + "%";
+  }
+  $("done").classList.remove("hidden");
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+$("form").addEventListener("submit", (ev) => { ev.preventDefault(); finish(false); });
+
+(async () => {
+  try {
+    const info = await rpc("quiz_info", { p_quiz: QUIZ });
+    if (!info || !info.count) throw new Error("empty");
+    $("minutes").textContent = info.minutes; $("qcount").textContent = info.count;
+    init();
+  } catch (e) {
+    $("loading").textContent = "Не удалось загрузить тест. Обновите страницу или сообщите руководителю.";
+  }
+})();
+</script>
+</body>
+</html>
