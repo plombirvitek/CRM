@@ -1697,7 +1697,7 @@ function jstChips(){
   return `<div class="row" id="jchips" style="gap:6px">${c.map(([v,l])=>`<button class="btn sm${jf.st===v?' pri':''}" data-act="jst" data-arg="${v}">${l}</button>`).join('')}</div>`;
 }
 function vJournal(){
-  return `<div class="spread"><span class="muted">Запланированные дела и состоявшиеся контакты — в одном списке</span><button class="btn pri" data-act="new-plan">+ Запланировать</button></div><div class="panel qa" id="qa">
+  return `<div class="spread"><span class="muted">Запланированные дела и состоявшиеся контакты — в одном списке</span><button class="btn pri" data-act="new-plan">+ Запланировать</button></div><div id="jopen"></div><div id="jcall"></div><div class="panel qa" id="qa">
     <label>Дата<input id="qa_date" type="date" value="${todayStr()}"></label>
     <label>Менеджер<select id="qa_mgr">${managers().map(m=>`<option${m===me?' selected':''}>${esc(m)}</option>`).join('')}</select></label>
     <label style="position:relative">Клиент<input id="qa_client" data-pk="qa" placeholder="Начните вводить название хозяйства" autocomplete="off"><div id="qa_list" class="qa-list" hidden></div><div id="qa_pick" class="qa-pick"></div></label>
@@ -1715,10 +1715,55 @@ function vJournal(){
     <input id="jf-q" type="search" placeholder="Поиск по клиенту и тексту" value="${esc(jf.q)}" style="min-width:220px"></div>
     <span class="muted" id="jcount"></span></div><div id="jnew"></div><div id="jlist"></div>`;
 }
+/* ---------- «Не закрыто»: свои запланированные дела с прошедшей датой ---------- */
+const meNow=()=>viewAs||me||(myReg&&myReg.manager)||'';
+/* пока только у Виктора: посмотреть и понажимать до показа менеджерам */
+const jPreview=()=>myUid==='u_hgT9ICEs5lsbeakc9Uzojg';
+function paintOpen(){
+  const el=$('#jopen');if(!el)return;
+  if(!jPreview()){el.innerHTML='';return}
+  const m=meNow(),arr=S.activities.filter(x=>isOverdue(x)&&(!m||x.manager===m)).sort((a,b)=>a.date<b.date?-1:1);
+  if(!arr.length){el.innerHTML='';return}
+  el.innerHTML=`<div class="panel" style="margin:10px 0;border-left:4px solid var(--bad)"><h3 style="margin:0 0 8px;color:var(--bad)">Не закрыто · ${arr.length}</h3>
+  <div class="muted" style="font-size:12.5px;margin-bottom:8px">Дата прошла, а итога нет. Отметьте, как прошло, — запись попадёт в KPI и в сводку директору.</div>
+  ${arr.slice(0,10).map(x=>`<div class="row" style="justify-content:space-between;border-top:1px solid var(--line,#eee);padding:8px 0;gap:8px">
+    <div style="min-width:0;flex:1 1 260px"><b>${esc(x.client||'—')}</b> <span class="muted">· ${fdate(x.date)} · ${esc(x.type||'')}${m?'':' · '+esc(x.manager||'')}</span><div class="muted" style="font-size:12.5px">${esc(x.plan||'')}</div></div>
+    <span class="row" style="gap:6px"><button class="btn sm pri" data-act="done-act" data-id="${x.id}">Состоялось</button><button class="btn sm" data-act="op-fail" data-id="${x.id}">Не состоялось</button><button class="btn sm" data-act="edit-act" data-id="${x.id}">Перенести</button></span></div>`).join('')}
+  ${arr.length>10?`<div class="muted" style="font-size:12.5px;padding-top:6px">и ещё ${arr.length-10} — фильтр «Запланировано»</div>`:''}</div>`;
+}
+/* ---------- «Кому звонить на этой неделе»: хозяйства без контакта + клиенты, с которыми давно не говорили ---------- */
+const CALL_N=15,CALL_OLD_DAYS=60;
+function callList(m){
+  if(!farmIdx||!m)return null;
+  const wk0=mondayOf(todayStr()),old=addDays(todayStr(),-CALL_OLD_DAYS);
+  const myD=new Set(S.districts.filter(d=>parseManagers(d.managerRaw||d.manager||'').includes(m)).map(d=>d.id));
+  const tel=r=>/\d[\d\s()+-]{8,}/.test(r[10]||'');
+  const key=r=>hash(r[9]+wk0);
+  const fresh=farmIdx.filter(r=>(r[4]||'none')==='none'&&tel(r)&&(r[13]===m||(!r[13]&&myD.has(r[8]))))
+    .sort((a,b)=>(b[13]===m)-(a[13]===m)||(key(a)<key(b)?-1:1)).slice(0,CALL_N);
+  const back=farmIdx.filter(r=>r[4]==='client'&&r[13]===m&&(!r[11]||r[11]<old)).sort((a,b)=>String(a[11]||'')<String(b[11]||'')?-1:1).slice(0,5);
+  return {fresh,back};
+}
+function paintCalls(){
+  const el=$('#jcall');if(!el)return;
+  if(!jPreview()){el.innerHTML='';return}
+  const m=meNow();
+  if(!m){el.innerHTML=`<div class="panel muted" style="margin:10px 0;font-size:13px">«Кому звонить на этой неделе»: выберите менеджера в поле «Вижу…», чтобы увидеть его список.</div>`;return}
+  const L=callList(m);
+  if(!L||(!L.fresh.length&&!L.back.length)){el.innerHTML='';return}
+  const phone=t=>{const x=/(\+?\d[\d\s()-]{8,}\d)/.exec(t||'');return x?x[1]:''};
+  const row=(r,why)=>{const ph=phone(r[10]);return `<div class="row" style="justify-content:space-between;border-top:1px solid var(--line,#eee);padding:8px 0;gap:8px">
+    <div style="min-width:0;flex:1 1 260px"><b>${esc(r[0])}</b> <span class="muted">· ${esc(r[1])}${r[12]?', '+esc(r[12]):''}</span><div class="muted" style="font-size:12.5px">${why}${r[10]?' · '+esc(String(r[10]).slice(0,90)):''}</div></div>
+    <span class="row" style="gap:6px">${ph?`<a class="btn sm" style="text-decoration:none" href="tel:${esc(ph.replace(/[^\d+]/g,''))}">Позвонить</a>`:''}<button class="btn sm pri" data-act="cl-log" data-arg="${esc(r[0])}">Записать звонок</button></span></div>`};
+  el.innerHTML=`<details class="panel" style="margin:10px 0" open id="jcall_d"><summary style="cursor:pointer"><b>Кому звонить на этой неделе · ${L.fresh.length+L.back.length}</b> <span class="muted" style="font-size:12.5px">список обновляется по понедельникам; записали звонок — хозяйство уходит из списка</span></summary>
+  ${L.back.length?`<h3 style="margin:10px 0 2px;font-size:14px">Клиенты, с кем давно не говорили</h3>${L.back.map(r=>row(r,r[11]?'последний контакт '+fdate(r[11]):'контактов не было')).join('')}`:''}
+  ${L.fresh.length?`<h3 style="margin:10px 0 2px;font-size:14px">Ещё ни разу не звонили</h3>${L.fresh.map(r=>row(r,r[13]===m?(viewAs?'закреплено за менеджером':'закреплено за вами'):(viewAs?'район менеджера':'ваш район'))).join('')}`:''}</details>`;
+}
 const mgrCell=n=>{const a=String(n||'').trim().split(/\s+/);return a.length>1?esc(a[0])+'<br>'+esc(a.slice(1).join(' ')):esc(n||'')};
 function fillJournal(){
   const el=$('#jlist'); if(!el)return;
   if(!farmIdx)loadFarmIdx();
+  paintOpen();paintCalls();
   {const jc=$('#jchips');if(jc)jc.outerHTML=jstChips()}
   const jn=$('#jnew');
   if(jn){
@@ -2811,8 +2856,9 @@ function catApply(rows,fromCache){
 }
 try{const c=JSON.parse(localStorage.getItem('crm_cat1')||'null');if(Array.isArray(c))setTimeout(()=>{if(!CATALOG.length)catApply(c,1)},0)}catch(e){}
 /* база пуста (первый запуск): показываем исходный список из data/catalog-seed.json, владелец переносит его в базу */
+let catSeedDone=false;
 async function catSeed(){
-  if(catSeeding)return;catSeeding=true;
+  if(catSeeding||catSeedDone)return;catSeeding=true;catSeedDone=true;
   try{
     const r=await fetch('data/catalog-seed.json',{cache:'no-store'});const seed=await r.json();
     const dbHas=()=>(((store.catalog||{}).shared)||[]).length>0;
@@ -3708,6 +3754,8 @@ document.addEventListener('click',async e=>{
   e.stopPropagation();
   if(a==='new-act')actForm();
   else if(a==='edit-act')actForm(id);
+  else if(a==='op-fail'){const x=byId(S.activities,id);if(x){await put('activities',id,{...noId(x),status:'failed'});toast('Отмечено: не состоялось')}}
+  else if(a==='cl-log')actForm(null,{date:todayStr(),manager:meNow(),type:'Звонок',status:'done',client:arg});
   else if(a==='g-scan')gScan();
   else if(a==='g-apply')gApply();
   else if(a&&a.startsWith('q-'))qAct(a,id,arg);
