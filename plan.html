@@ -98,6 +98,7 @@ const user={async id(){await ensureLogin();return prof.old_uid},async isOwner(){
 const downloads={async save({filename,data}){if(!(data instanceof Blob)){const x=(filename.split('.').pop()||'').toLowerCase();data=new Blob([data],{type:x==='html'?'text/html;charset=utf-8':x==='xlsx'?'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':x==='pdf'?'application/pdf':x==='csv'?'text/csv;charset=utf-8':'application/octet-stream'})}const a=document.createElement('a');a.href=URL.createObjectURL(data);a.download=filename;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},2000)}};
 window.claude={use:async n=>{if(n==='db'){await ensureLogin();return db}if(n==='user'){await ensureLogin();return user}if(n==='downloads')return downloads;return null}};
 window.__sbLogout=()=>{lsSet(SK,null);location.reload()};
+window.__sbCatalog=async()=>{await ensureLogin();const r=await rest('docs?coll=eq.catalog&select=id,data');const a=await r.json();return a.map(x=>({id:x.id,...(x.data||{})}))};
 window.__sbDeals=async()=>{await ensureLogin();const r=await rest('docs?coll=like.mgr/*/deals&select=data');const a=await r.json();return a.map(x=>x.data||{})};
 })();
 </script>
@@ -221,7 +222,7 @@ const GROUPS=['Протравители','Гербициды','Фунгицид�
 const SEASON_DEF={'Протравители':[60,40,0,0],'Гербициды':[10,80,10,0],'Фунгициды':[0,60,40,0],'Инсектициды':[0,50,50,0],'Десиканты':[0,0,100,0],'ПАВы':[5,75,20,0],'Удобрения':[10,80,10,0]};
 const gIco=g=>{const s=GRP_STYLE[g];return s?`<i class="gi" style="--gc:${s.c};--gi:url(${s.i})"></i>`:''};
 const gCol=g=>(GRP_STYLE[g]||{c:'#888780'}).c;
-const CAT_ORDER=Object.fromEntries(CATALOG_SRC.map((c,i)=>[c.k,i]));
+let CAT_ORDER=Object.fromEntries(CATALOG_SRC.map((c,i)=>[c.k,i]));
 /* разбивка по кварталам пока скрыта: только общий план (вернуть — NOQ=false) */
 const NOQ=true;
 const QCOL=['#e8b4b6','#b5545a','#7C2529','#4a1518'];
@@ -233,7 +234,19 @@ let db=null,user=null,isOwner=false,myId='',ready=false,ME={name:'',uid:''};
 const MST={};
 let season='2027',region=ls('pp_region')||'sko',tab=ls('pp_tab')||'matrix';
 let CAT=[],EXT={prices:{},extra:[]},SET={},PLANS={},names={};
-function buildCat(){CAT=CATALOG_SRC.map(c=>({id:c.k,name:c.name,group:c.group,ai:c.ai,unit:c.unit,origin:c.origin,isNew:c.new,price:(EXT.prices||{})[c.k]||null})).concat((EXT.extra||[]).map(x=>({...x,extra:true,price:(EXT.prices||{})[x.id]||null})))}
+/* названия, группы и д.в. берутся из общего каталога CRM (правится в CRM → Препараты); список ниже — запасной */
+let DBCAT=null;
+function catSrc(){
+  if(!DBCAT||!DBCAT.length)return CATALOG_SRC;
+  const by=Object.fromEntries(DBCAT.map(x=>[x.id,x]));
+  const out=CATALOG_SRC.map(c=>{const d=by[c.k];return d?{...c,name:d.name||c.name,group:d.group||c.group,ai:d.active||c.ai}:c});
+  const have=new Set(CATALOG_SRC.map(c=>c.k));
+  DBCAT.filter(d=>!have.has(d.id)&&d.name).sort((a,b)=>(+a.ord||1e9)-(+b.ord||1e9)).forEach(d=>{const ys=(d.regs||[]).map(r=>+r.regYear||0),fut=[...new Set(ys.filter(y=>y>=2027))].sort();
+    out.push({k:d.id,name:d.name,group:d.group||'',ai:d.active||'',unit:/г\/кг/.test(d.active||'')?'кг':'л',origin:/КНР/i.test(d.akey||d.id)?'КНР':'',new:fut.length&&!ys.some(y=>y&&y<2027)?'Новый '+fut.join('/'):''})});
+  return out;
+}
+async function loadDbCat(){try{if(window.__sbCatalog){const a=await window.__sbCatalog();if(a&&a.length){DBCAT=a;buildCat();render()}}}catch(e){}}
+function buildCat(){CAT=catSrc().map(c=>({id:c.k,name:c.name,group:c.group,ai:c.ai,unit:c.unit,origin:c.origin,isNew:c.new,price:(EXT.prices||{})[c.k]||null})).concat((EXT.extra||[]).map(x=>({...x,extra:true,price:(EXT.prices||{})[x.id]||null})))}
 buildCat();
 let filt={q:'',g:'',only:ls('pp_only')==='1'};
 const emptyPlan=()=>({status:'draft',qty:{},goals:{},goalsL:{},log:[]});
@@ -441,7 +454,7 @@ function vCatalog(){
  <label>Действующее вещество<input name="ai" placeholder="жидкое удобрение"></label>
  <button class="btn" type="submit">Добавить</button></form></details>`;
  const nx=CAT.filter(p=>p.extra).length;
- return `<div class="panel" style="margin-bottom:14px"><p style="margin:0">Список препаратов берётся из каталога ФМРус (${CATALOG_SRC.length} позиций): названия, группы и действующие вещества те же, что на вкладке «Препараты» в CRM. Здесь задаётся только цена для плана — рекомендованная, с НДС 16%, ₸ за литр или килограмм.${nx?` Позиции с пометкой «вне каталога» перенесены из файла плана, в каталоге их нет: оставьте их или уберите, когда литры по ним обнулятся.`:''}${dis?' Цены меняет руководитель отдела.':''}</p>${add}</div>
+ return `<div class="panel" style="margin-bottom:14px"><p style="margin:0">Список препаратов берётся из каталога ФМРус (${catSrc().length} позиций): названия, группы и действующие вещества те же, что на вкладке «Препараты» в CRM. Здесь задаётся только цена для плана — рекомендованная, с НДС 16%, ₸ за литр или килограмм.${nx?` Позиции с пометкой «вне каталога» перенесены из файла плана, в каталоге их нет: оставьте их или уберите, когда литры по ним обнулятся.`:''}${dis?' Цены меняет руководитель отдела.':''}</p>${add}</div>
  <div class="tbl"><table><thead><tr><th class="l">Препарат</th><th class="l">Группа</th><th class="l">Ед.</th><th>Цена, ₸</th><th>В плане, л/кг</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 const planUses=id=>Object.values(PLANS).some(p=>p.qty&&p.qty[id]&&Object.keys(p.qty[id]).length);
@@ -501,7 +514,7 @@ async function init(){
  if(!isOwner&&!myRegs().length){document.body.innerHTML='<div style="max-width:420px;margin:80px auto;font:16px -apple-system,sans-serif;text-align:center"><b>Нет доступа</b><p>Вас нет в списке менеджеров плана продаж.</p><p><a href="./">Вернуться в CRM</a></p></div>';return}
  if(region!=='all'||!isOwner){if(!myRegs().some(r=>r.id===region))region=myRegs()[0].id}
  if(!db){clearTimeout(tm);ready=true;render();return}
- let got=0;const done=()=>{if(++got>=4){clearTimeout(tm);ready=true;loadNames();schedule();loadDeals()}};
+ let got=0;const done=()=>{if(++got>=4){clearTimeout(tm);ready=true;loadNames();schedule();loadDeals();loadDbCat()}};
  db.doc('catalog/'+season).onSnapshot(s=>{const d=s.exists?s.data():null;if(!pend['catalog/'+season]){EXT=d?JSON.parse(JSON.stringify(d)):{prices:{},extra:[]};buildCat()}done.c||(done.c=1,done());schedule()},()=>{done.c||(done.c=1,done())});
  db.doc('settings/main').onSnapshot(s=>{if(!pend['settings/main'])SET=s.exists?JSON.parse(JSON.stringify(s.data())):{};done.s||(done.s=1,done());schedule()},()=>{done.s||(done.s=1,done())});
  db.collection('plans').onSnapshot(s=>{s.docs.forEach(d=>{const r=d.id.replace(season+'-','');if(!regOf(r)||pend[planPath(r)])return;const keep=(PLANS[r]&&PLANS[r].qty)||{};PLANS[r]={...emptyPlan(),...JSON.parse(JSON.stringify(d.data())),qty:keep}});done.p||(done.p=1,done());loadNames();schedule()},()=>{done.p||(done.p=1,done())});
