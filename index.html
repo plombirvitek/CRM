@@ -1716,9 +1716,12 @@ function vJournal(){
     <span class="muted" id="jcount"></span></div><div id="jnew"></div><div id="jlist"></div>`;
 }
 /* ---------- «Не закрыто»: свои запланированные дела с прошедшей датой ---------- */
-const meNow=()=>me||(myReg&&myReg.manager)||'';
+const meNow=()=>viewAs||me||(myReg&&myReg.manager)||'';
+/* пока только у Виктора: посмотреть и понажимать до показа менеджерам */
+const jPreview=()=>myUid==='u_hgT9ICEs5lsbeakc9Uzojg';
 function paintOpen(){
   const el=$('#jopen');if(!el)return;
+  if(!jPreview()){el.innerHTML='';return}
   const m=meNow(),arr=S.activities.filter(x=>isOverdue(x)&&(!m||x.manager===m)).sort((a,b)=>a.date<b.date?-1:1);
   if(!arr.length){el.innerHTML='';return}
   el.innerHTML=`<div class="panel" style="margin:10px 0;border-left:4px solid var(--bad)"><h3 style="margin:0 0 8px;color:var(--bad)">Не закрыто · ${arr.length}</h3>
@@ -1743,7 +1746,10 @@ function callList(m){
 }
 function paintCalls(){
   const el=$('#jcall');if(!el)return;
-  const m=meNow(),L=callList(m);
+  if(!jPreview()){el.innerHTML='';return}
+  const m=meNow();
+  if(!m){el.innerHTML=`<div class="panel muted" style="margin:10px 0;font-size:13px">«Кому звонить на этой неделе»: выберите менеджера в поле «Вижу…», чтобы увидеть его список.</div>`;return}
+  const L=callList(m);
   if(!L||(!L.fresh.length&&!L.back.length)){el.innerHTML='';return}
   const phone=t=>{const x=/(\+?\d[\d\s()-]{8,}\d)/.exec(t||'');return x?x[1]:''};
   const row=(r,why)=>{const ph=phone(r[10]);return `<div class="row" style="justify-content:space-between;border-top:1px solid var(--line,#eee);padding:8px 0;gap:8px">
@@ -1751,7 +1757,7 @@ function paintCalls(){
     <span class="row" style="gap:6px">${ph?`<a class="btn sm" style="text-decoration:none" href="tel:${esc(ph.replace(/[^\d+]/g,''))}">Позвонить</a>`:''}<button class="btn sm pri" data-act="cl-log" data-arg="${esc(r[0])}">Записать звонок</button></span></div>`};
   el.innerHTML=`<details class="panel" style="margin:10px 0" open id="jcall_d"><summary style="cursor:pointer"><b>Кому звонить на этой неделе · ${L.fresh.length+L.back.length}</b> <span class="muted" style="font-size:12.5px">список обновляется по понедельникам; записали звонок — хозяйство уходит из списка</span></summary>
   ${L.back.length?`<h3 style="margin:10px 0 2px;font-size:14px">Клиенты, с кем давно не говорили</h3>${L.back.map(r=>row(r,r[11]?'последний контакт '+fdate(r[11]):'контактов не было')).join('')}`:''}
-  ${L.fresh.length?`<h3 style="margin:10px 0 2px;font-size:14px">Ещё ни разу не звонили</h3>${L.fresh.map(r=>row(r,r[13]===m?'закреплено за вами':'ваш район')).join('')}`:''}</details>`;
+  ${L.fresh.length?`<h3 style="margin:10px 0 2px;font-size:14px">Ещё ни разу не звонили</h3>${L.fresh.map(r=>row(r,r[13]===m?(viewAs?'закреплено за менеджером':'закреплено за вами'):(viewAs?'район менеджера':'ваш район'))).join('')}`:''}</details>`;
 }
 const mgrCell=n=>{const a=String(n||'').trim().split(/\s+/);return a.length>1?esc(a[0])+'<br>'+esc(a.slice(1).join(' ')):esc(n||'')};
 function fillJournal(){
@@ -2850,8 +2856,9 @@ function catApply(rows,fromCache){
 }
 try{const c=JSON.parse(localStorage.getItem('crm_cat1')||'null');if(Array.isArray(c))setTimeout(()=>{if(!CATALOG.length)catApply(c,1)},0)}catch(e){}
 /* база пуста (первый запуск): показываем исходный список из data/catalog-seed.json, владелец переносит его в базу */
+let catSeedDone=false;
 async function catSeed(){
-  if(catSeeding)return;catSeeding=true;
+  if(catSeeding||catSeedDone)return;catSeeding=true;catSeedDone=true;
   try{
     const r=await fetch('data/catalog-seed.json',{cache:'no-store'});const seed=await r.json();
     const dbHas=()=>(((store.catalog||{}).shared)||[]).length>0;
