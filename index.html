@@ -1733,6 +1733,8 @@ function paintOpen(){
 }
 /* ---------- «Кому звонить на этой неделе»: хозяйства без контакта + клиенты, с которыми давно не говорили ---------- */
 const CALL_N=15,CALL_OLD_DAYS=60;
+/* «Позвонить» — только когда CRM открыта с телефона */
+const isPhone=()=>/Android|iPhone|iPod|Windows Phone|Mobile/i.test(navigator.userAgent||'');
 function callList(m){
   if(!farmIdx||!m)return null;
   const wk0=mondayOf(todayStr()),old=addDays(todayStr(),-CALL_OLD_DAYS);
@@ -1754,7 +1756,7 @@ function paintCalls(){
   const phone=t=>{const x=/(\+?\d[\d\s()-]{8,}\d)/.exec(t||'');return x?x[1]:''};
   const row=(r,why)=>{const ph=phone(r[10]);return `<div class="row" style="justify-content:space-between;border-top:1px solid var(--line,#eee);padding:8px 0;gap:8px">
     <div style="min-width:0;flex:1 1 260px"><b>${esc(r[0])}</b> <span class="muted">· ${esc(r[1])}${r[12]?', '+esc(r[12]):''}</span><div class="muted" style="font-size:12.5px">${why}${r[10]?' · '+esc(String(r[10]).slice(0,90)):''}</div></div>
-    <span class="row" style="gap:6px">${ph?`<a class="btn sm" style="text-decoration:none" href="tel:${esc(ph.replace(/[^\d+]/g,''))}">Позвонить</a>`:''}<button class="btn sm pri" data-act="cl-log" data-arg="${esc(r[0])}">Записать звонок</button></span></div>`};
+    <span class="row" style="gap:6px">${ph&&isPhone()?`<a class="btn sm" style="text-decoration:none" href="tel:${esc(ph.replace(/[^\d+]/g,''))}">Позвонить</a>`:''}<button class="btn sm pri" data-act="cl-log" data-arg="${esc(r[0])}">Записать звонок</button></span></div>`};
   el.innerHTML=`<details class="panel" style="margin:10px 0" open id="jcall_d"><summary style="cursor:pointer"><b>Кому звонить на этой неделе · ${L.fresh.length+L.back.length}</b> <span class="muted" style="font-size:12.5px">список обновляется по понедельникам; записали звонок — хозяйство уходит из списка</span></summary>
   ${L.back.length?`<h3 style="margin:10px 0 2px;font-size:14px">Клиенты, с кем давно не говорили</h3>${L.back.map(r=>row(r,r[11]?'последний контакт '+fdate(r[11]):'контактов не было')).join('')}`:''}
   ${L.fresh.length?`<h3 style="margin:10px 0 2px;font-size:14px">Ещё ни разу не звонили</h3>${L.fresh.map(r=>row(r,r[13]===m?(viewAs?'закреплено за менеджером':'закреплено за вами'):(viewAs?'район менеджера':'ваш район'))).join('')}`:''}</details>`;
