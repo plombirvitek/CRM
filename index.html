@@ -1788,7 +1788,8 @@ function fillJournal(){
     const cnt0=$('#jcount'); if(cnt0)cnt0.textContent=rows.length+' дел';
     if(!rows.length){el.innerHTML=empty('Запланированных дел нет.','<button class="btn pri" data-act="new-plan">+ Запланировать</button>');return}
     const row=x=>`<tr class="click" data-act="edit-act" data-id="${x.id}"><td class="num${x.date<today?' ':''}" style="${x.date<today?'color:var(--bad)':''}">${fdate(x.date)}</td><td>${mgrCell(x.manager)}</td><td><b>${esc(x.client||'—')}</b>${farmMark(x)}${newMark(x)}${x.contact?`<div class="muted" style="font-size:12px">${esc(x.contact)}</div>`:''}${newLine(x)}</td><td>${x.type?`<span class="chip ${x.cat==='visit'?'acc':''}">${esc(x.type)}</span>`:''}</td><td class="clip">${esc(x.plan)}</td><td><button class="btn sm" data-act="done-act" data-id="${x.id}">Готово</button></td></tr>`;
-    const g=[['Просрочено',rows.filter(x=>x.date<today)],['Сегодня',rows.filter(x=>x.date===today)],['Позже',rows.filter(x=>x.date>today)]];
+    /* просроченные показываются сверху в блоке «Не закрыто», внизу их не дублируем */
+    const g=[['Просрочено',jPreview()?[]:rows.filter(x=>x.date<today)],['Сегодня',rows.filter(x=>x.date===today)],['Позже',rows.filter(x=>x.date>today)]];
     el.innerHTML=g.filter(z=>z[1].length).map(([n,arr])=>`<h3 style="margin:14px 0 6px;${n==='Просрочено'?'color:var(--bad)':''}">${n} · ${arr.length}</h3><div class="tbl"><table class="jt" style="min-width:900px"><thead><tr><th>Дата</th><th>Менеджер</th><th>Клиент</th><th>Вид</th><th>План</th><th></th></tr></thead><tbody>${arr.map(row).join('')}</tbody></table></div>`).join('');
     return;
   }
