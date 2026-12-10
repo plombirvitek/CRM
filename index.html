@@ -1717,8 +1717,8 @@ function vJournal(){
 }
 /* ---------- «Не закрыто»: свои запланированные дела с прошедшей датой ---------- */
 const meNow=()=>viewAs||me||(myReg&&myReg.manager)||'';
-/* пока только у Виктора: посмотреть и понажимать до показа менеджерам */
-const jPreview=()=>myUid==='u_hgT9ICEs5lsbeakc9Uzojg';
+/* блоки «Не закрыто» и «Кому звонить» включены всем (10.12.2026) */
+const jPreview=()=>true;
 function paintOpen(){
   const el=$('#jopen');if(!el)return;
   if(!jPreview()){el.innerHTML='';return}
