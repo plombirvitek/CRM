@@ -111,6 +111,8 @@ const user={async id(){await ensureLogin();return prof.old_uid},async isOwner(){
 const downloads={async save({filename,data}){if(!(data instanceof Blob)){const x=(filename.split('.').pop()||'').toLowerCase();data=new Blob([data],{type:x==='html'?'text/html;charset=utf-8':x==='xlsx'?'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':x==='pdf'?'application/pdf':x==='csv'?'text/csv;charset=utf-8':'application/octet-stream'})}const a=document.createElement('a');a.href=URL.createObjectURL(data);a.download=filename;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},2000)}};
 window.claude={use:async n=>{if(n==='db'){await ensureLogin();return db}if(n==='user'){await ensureLogin();return user}if(n==='downloads')return downloads;return null}};
 window.__sbLogout=()=>{lsSet(SK,null);location.reload()};
+/* вызов функции базы (RPC) из основного кода страницы */
+window.__sbRpc=async(name,body)=>{await ensureLogin();const r=await rest('rpc/'+name,{method:'POST',body:body||{}});return r.json()};
 })();
 </script>
 <title>CRM СЗР</title>
@@ -1330,7 +1332,7 @@ async function loadFarmIdx(force){
     }
     /* общий индекс: вся коллекция fidx одним запросом */
     let have=new Map(),ok=false;
-    try{await ensureLogin();const rr=await rest('rpc/fidx_list',{method:'POST',body:{}});(await rr.json()).forEach(x=>have.set(x.id,x.data||{}));ok=true}catch(e){}
+    try{const a=await window.__sbRpc('fidx_list');(a||[]).forEach(x=>have.set(x.id,x.data||{}));ok=true}catch(e){console.warn('fidx_list',e)}
     if(ok&&!isAdm()&&myMgrN()){const me=myMgrN();let nu=false;have.forEach(e=>{if(!e||!e.j||e.j.indexOf(me)<0)return;try{JSON.parse(e.j).forEach(r=>{if(r&&r[13]===me&&!MYFD.has(r[8])){MYFD.add(r[8]);nu=true}})}catch(x){}});
       if(nu)setTimeout(()=>{rebuild('districts');render();reloadIdx(800)},0)}
     if(ok&&isAdm()){let nu=false;have.forEach((e,k)=>{const p=k.lastIndexOf('_d_');const u=p>0?k.slice(0,p):'';if(u&&!FXU.has(u)&&!(store.districts||{})[u]&&u!==myUid){FXU.add(u);nu=true}});if(nu)setTimeout(ensureSubs,0)}
@@ -1909,6 +1911,7 @@ function pkReq(p){const inp=pkEl(p,'client');const n=((inp&&inp.value)||'').trim
   toast('Выберите хозяйство из списка, создайте новое или отметьте «не хозяйство»');return false}
 const pkEl=(p,s)=>document.getElementById(p+'_'+s);
 const pkMgr=p=>((pkEl(p,'mgr')||document.getElementById('f_manager')||{}).value)||'';
+let pkWait=0;
 function pkShow(p){
   const inp=pkEl(p,'client'),L=pkEl(p,'list');if(!inp||!L)return;
   const k=inp.value.trim().toLowerCase();
@@ -1919,7 +1922,7 @@ function pkShow(p){
   const qt=pkN(k).split(' ').filter(Boolean),qc=qt.filter(w=>!FORMS.has(w));
   pkMark(p);
   if(!k){L.hidden=true;return}
-  if(!farmIdx){L.hidden=false;L.innerHTML='<div class="qa-it">Загрузка охвата…</div>';loadFarmIdx().then(()=>pkShow(p));return}
+  if(!farmIdx){L.hidden=false;L.innerHTML='<div class="qa-it">Загрузка охвата…</div>';if(!pkWait){pkWait=1;Promise.resolve(loadFarmIdx()).catch(()=>{}).then(()=>new Promise(r=>setTimeout(r,1500))).then(()=>{pkWait=0;if(farmIdx)pkShow(p)})}return}
   const mr=mgrRegion(pkMgr(p));
   const sk=new Set(),r=farmIdx.filter(f=>{if(!f[7])return false;const fn=pkN(f[0]);if(!(qt.every(w=>fn.includes(w))||(qc.length&&qc.every(w=>fn.includes(w)))))return false;const q=f[8]+'|'+f[9];if(sk.has(q))return false;sk.add(q);return true}).sort((a,b)=>((mr&&b[2]===mr)-(mr&&a[2]===mr))||(a[0]<b[0]?-1:1)).slice(0,30);
   L.hidden=false;
