@@ -1330,7 +1330,7 @@ async function loadFarmIdx(force){
     }
     /* общий индекс: вся коллекция fidx одним запросом */
     let have=new Map(),ok=false;
-    try{const snap=await db.collection('fidx').get();snap.docs.forEach(x=>have.set(x.id,x.data()||{}));ok=true}catch(e){}
+    try{await ensureLogin();const rr=await rest('rpc/fidx_list',{method:'POST',body:{}});(await rr.json()).forEach(x=>have.set(x.id,x.data||{}));ok=true}catch(e){}
     if(ok&&!isAdm()&&myMgrN()){const me=myMgrN();let nu=false;have.forEach(e=>{if(!e||!e.j||e.j.indexOf(me)<0)return;try{JSON.parse(e.j).forEach(r=>{if(r&&r[13]===me&&!MYFD.has(r[8])){MYFD.add(r[8]);nu=true}})}catch(x){}});
       if(nu)setTimeout(()=>{rebuild('districts');render();reloadIdx(800)},0)}
     if(ok&&isAdm()){let nu=false;have.forEach((e,k)=>{const p=k.lastIndexOf('_d_');const u=p>0?k.slice(0,p):'';if(u&&!FXU.has(u)&&!(store.districts||{})[u]&&u!==myUid){FXU.add(u);nu=true}});if(nu)setTimeout(ensureSubs,0)}
