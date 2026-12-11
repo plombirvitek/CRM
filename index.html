@@ -1613,7 +1613,7 @@ function farmForm(id,ext){
 /* ---------- вкладки ---------- */
 function setTab(t){if(t==='data'&&!isOwner)t='dash';tab=t;ls('crm_tab',t);if(t!=='reach'){dist=''}render()}
 function renderTabs(){
-  {const pl=document.getElementById('planLink');if(pl)pl.hidden=isAgro()||isLite()||newDash()}
+  {const pl=document.getElementById('planLink');if(pl)pl.hidden=isAgro()||isLite()}
   {const ag=isAgro()||isAcct(),b1=document.getElementById('newActBtn'),b2=document.getElementById('bell');if(b1)b1.hidden=ag;if(b2)b2.hidden=ag}
   const defs=isAcct()?[['deals','Сделки',S.deals.filter(isOpen).length]]:isLite()?[['journal','Журнал',S.activities.length],['reach','Охват',S.districts.length],['products','Препараты',CATALOG.length]]:isAgro()?[['agro','Мои выезды',S.agro.length],['products','Препараты',CATALOG.length]]:[['dash','Сводка'],['journal','Журнал',S.activities.length]].concat(newDash()?[]:[['kpi','KPI и план']]).concat([['reach','Охват',S.districts.length],['deals','Сделки',S.deals.filter(isOpen).length],['agro','Агроном',S.agro.length],['products','Препараты',CATALOG.length]]).concat(isOwner?[['data','Данные']]:[]);
   $('#tabs').innerHTML=defs.map(([id,n,c])=>`<button class="tab" role="tab" aria-selected="${tab===id}" data-tab="${id}">${n}${c?`<span class="n">${fmt(c)}</span>`:''}</button>`).join('');
@@ -1641,20 +1641,14 @@ function meter(val,max,p){const w=Math.min(100,pct(val,max));return `<div class=
 
 /* ---------- новая «Сводка» (вариант 2): KPI + продажи на одной вкладке; пока только у владельца ---------- */
 const newDash=()=>isOwner&&!viewAs;
-const FOLD=new Set((ls('crm_fold')||'').split(',').filter(Boolean));
-document.addEventListener('toggle',e=>{const d=e.target;if(!d||!d.dataset||!d.dataset.fold)return;d.open?FOLD.add(d.dataset.fold):FOLD.delete(d.dataset.fold);ls('crm_fold',[...FOLD].join(','))},true);
 let PGOAL={},pgBusy={};
 function pgLoad(y){if(PGOAL[y]||pgBusy[y]||!db)return;pgBusy[y]=1;db.collection('plan/plans').get().then(s=>{const g={};s.docs.forEach(d=>{if(!String(d.id).startsWith(y+'-'))return;const o=(d.data()||{}).goals||{};for(const m in o)g[m]=(g[m]||0)+(+o[m]||0)});PGOAL[y]=g}).catch(()=>{PGOAL[y]={}}).finally(()=>{pgBusy[y]=0;if(tab==='dash')render()})}
 function salesFact(y){const f={};for(const d of S.deals){if(!d.manager||!['ship','paid'].includes(d.stage)||String(d.shipDate||'').slice(0,4)!==String(y))continue;
   const it=Array.isArray(d.items)?d.items:[];let s=0;for(const x of it)s+=(+x.qty||0)*(+x.price||0);f[d.manager]=(f[d.manager]||0)+(s||+d.amount||0)}return f}
-const fold=(k,t,sub,body)=>`<details class="panel" data-fold="${k}" style="margin-top:10px"${FOLD.has(k)?' open':''}><summary style="cursor:pointer;font-weight:600">${t} <span class="muted" style="font-weight:400">${sub||''}</span></summary><div style="margin-top:10px">${body}</div></details>`;
+const fold=(k,t,sub,body)=>`<div class="panel" style="margin-top:14px"><h3>${t} <span class="muted" style="font-weight:400;text-transform:none;letter-spacing:0">${sub||''}</span></h3>${body}</div>`;
 function regRows(){
   const D=S.districts,fromDeals=dseason>=2027,DS=fromDeals?dealStats(dseason):{};
   return [...new Set(D.map(d=>d.region).concat(Object.keys(DS)))].filter(Boolean).sort().map(r=>{const a=D.filter(d=>d.region===r),o=DS[r]||{n:0,sum:0,pre:0,real:0};return {r,farms:a.reduce((s,d)=>s+(d.farmCount||0),0),cont:a.reduce((s,d)=>s+(d.contacted||0),0),c:fromDeals?o.n:a.reduce((s,d)=>s+(d.contracts||0),0),csum:fromDeals?o.sum:null,pre:fromDeals?o.pre:null,sales:fromDeals?o.real:a.reduce((s,d)=>s+(d.sales||0),0)}});
-}
-function kpiHist(){
-  const qs=quarters().slice().reverse(),mg=managers().filter(m=>S.activities.some(x=>x.manager===m));
-  return `<div class="tbl"><table style="min-width:${180+mg.length*90}px"><thead><tr><th>Квартал</th>${mg.map(m=>`<th class="r" title="${esc(m)}">${esc(m.split(' ')[0])}${m.startsWith('Бурковский')?' '+esc(m.split(' ')[1][0]+'.'):''}</th>`).join('')}</tr></thead><tbody>${qs.map(q=>{const s=quarterStats(q);return `<tr><td>${qLabel(q)}</td>${mg.map(m=>{const r=s.rows.find(x=>x.m===m)||{v:0,o:0};return `<td class="r num ${r.v+r.o?'':'muted'}">${r.v}/${r.o}</td>`}).join('')}</tr>`}).join('')}</tbody></table></div><div class="muted" style="font-size:12px;margin-top:6px">В ячейке: выезды / прочие контакты.</div>`;
 }
 function vDash2(){
   pgLoad(dseason);
@@ -1679,14 +1673,13 @@ function vDash2(){
     <div class="panel kpi"><h3>Охват хозяйств</h3><div class="v">${pct(cont,farms)}%</div><div class="s">${fmt(cont)} из ${fmt(farms)} хозяйств</div></div>
     <div class="panel kpi"><h3>Просрочено дел</h3><div class="v" style="${overdue?'color:var(--bad)':''}">${overdue}</div><div class="s">на сегодня запланировано: ${todayN}</div></div>
   </div>
-  <div class="spread" style="margin-bottom:12px"><div class="row"><label class="muted" for="sel-q">Квартал</label>${quarterSel()}<label class="muted" for="sel-s">Сезон продаж</label><select id="sel-s" aria-label="Сезон">${[2026,2027,2028].map(y=>`<option value="${y}"${y===dseason?' selected':''}>${y}</option>`).join('')}</select><label class="muted">Неделя</label><button class="btn sm" data-act="wk" data-arg="-7" aria-label="Предыдущая неделя">‹</button><span class="num">${fdate(wk)} — ${fdate(addDays(wk,6))}</span><button class="btn sm" data-act="wk" data-arg="7" aria-label="Следующая неделя">›</button>${wk!==mondayOf(today)?'<button class="btn sm" data-act="wk" data-arg="0">Текущая</button>':''}</div><a class="btn" href="plan.html" style="text-decoration:none">План продаж: заполнить / согласовать →</a></div>
+  <div class="spread" style="margin-bottom:12px"><div class="row"><label class="muted" for="sel-q">Квартал</label>${quarterSel()}<label class="muted" for="sel-s">Сезон продаж</label><select id="sel-s" aria-label="Сезон">${[2026,2027,2028].map(y=>`<option value="${y}"${y===dseason?' selected':''}>${y}</option>`).join('')}</select><label class="muted">Неделя</label><button class="btn sm" data-act="wk" data-arg="-7" aria-label="Предыдущая неделя">‹</button><span class="num">${fdate(wk)} — ${fdate(addDays(wk,6))}</span><button class="btn sm" data-act="wk" data-arg="7" aria-label="Следующая неделя">›</button>${wk!==mondayOf(today)?'<button class="btn sm" data-act="wk" data-arg="0">Текущая</button>':''}</div></div>
   <div class="grid cols2">
     <div class="panel"><h3>Активность · KPI ${qLabel(qsel)}</h3>${act}<div class="muted" style="font-size:12px;margin-top:8px">Верхняя полоса — выезды (норма ${N.visit}), нижняя — прочие (норма ${N.other}). Чёрная черта — сколько нужно было сделать к сегодняшнему дню. «нед» — факт / план выбранной недели.</div><div style="margin-top:8px"><button class="btn sm" data-tab="kpi">Подробно: не засчитано, неделя по видам</button></div></div>
     <div class="panel"><h3>Продажи · сезон ${dseason}</h3>${sal}<div class="muted" style="font-size:12px;margin-top:8px">Цель — из «Плана продаж», факт — сделки «Отгрузка» / «Оплачено» с отгрузкой в ${dseason} году.</div><div style="margin-top:8px"><a class="btn sm" href="plan.html" style="text-decoration:none">По препаратам и кварталам →</a></div></div>
   </div>
   ${fold('reach','Охват по областям','· '+regs.length+' обл.',`<div class="tbl" style="border:0"><table style="min-width:720px"><thead><tr><th>Область</th><th class="r">Хозяйств</th><th class="r">Охвачено</th><th class="r">Контрактов</th><th class="r">Сумма контрактов</th><th class="r">Сумма предоплат</th><th class="r">Реализация</th></tr></thead><tbody>${regs.map(r=>`<tr class="click" data-act="open-region" data-arg="${esc(r.r)}"><td>${esc(r.r)}</td><td class="r num">${fmt(r.farms)}</td><td class="r num">${pct(r.cont,r.farms)}%</td><td class="r num">${fmt(r.c)}</td><td class="r num">${r.csum==null?'—':short(r.csum)+' ₸'}</td><td class="r num">${r.pre==null?'—':short(r.pre)+' ₸'}</td><td class="r num">${short(r.sales)} ₸</td></tr>`).join('')||'<tr><td colspan="7" class="muted">Данных об охвате пока нет</td></tr>'}</tbody></table></div>`)}
-  ${fold('hist','История по кварталам','· выезды / прочие по менеджерам',kpiHist())}
-  ${gp?fold('gps','Где были менеджеры · GPS','· видно вам и директору',gp):''}
+  ${gp}
   ${fold('last','Последние взаимодействия','',`<div class="tbl" style="border:0"><table style="min-width:560px"><tbody>${last.map(a=>`<tr class="click" data-act="edit-act" data-id="${a.id}"><td class="num">${fdate(a.date)}</td><td>${esc(a.manager)}</td><td>${esc(a.client)}</td><td><span class="chip ${a.cat==='visit'?'acc':''}">${esc(a.type)}</span></td><td class="clip muted">${esc((a.result||a.plan||'').slice(0,140))}</td></tr>`).join('')||'<tr><td class="muted">Пока нет записей</td></tr>'}</tbody></table></div>`)}`;
 }
 
