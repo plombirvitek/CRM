@@ -30,12 +30,19 @@ Deno.serve(async (req) => {
 
   let b: Record<string, unknown>;
   try { b = await req.json(); } catch { return out({ error: "Неверный запрос" }, 400); }
-  const act = String(b.action || "");
+  const action = String(b.action || "");
   const pwOk = (p: string) => p.length >= 8 && p.length <= 72;
 
-  if (act === "list") {
-    const { data: ps, error: pe } = await sb.from("profiles").select("user_id,name,is_admin,user_admin,disabled");
+  if (action === "list") {
+    const { data: ps, error: pe } = await sb.from("profiles").select("user_id,old_uid,name,is_admin,user_admin,disabled");
     if (pe) return out({ error: pe.message }, 500);
+    // последнее действие: самая свежая запись в кабинете сотрудника (журнал, хозяйства, сделки…), без GPS — его пишет автосинхронизация
+    const act = new Map<string, string | null>();
+    await Promise.all((ps || []).map(async (p) => {
+      const { data } = await sb.from("docs").select("updated_at").like("coll", "mgr/" + p.old_uid + "/%")
+        .not("coll", "like", "%/gps").order("updated_at", { ascending: false }).limit(1);
+      act.set(p.user_id, data?.[0]?.updated_at || null);
+    }));
     const pm = new Map((ps || []).map((p) => [p.user_id, p]));
     const users = [];
     for (let page = 1; page < 50; page++) {
@@ -55,12 +62,13 @@ Deno.serve(async (req) => {
           owner: !!p?.user_admin,
           off: !!p?.disabled || !p,
           last: u.last_sign_in_at || null,
+          act: act.get(u.id) || null,
         };
       }),
     });
   }
 
-  if (act === "create") {
+  if (action === "create") {
     const login = String(b.login || "").trim().toLowerCase();
     const name = String(b.name || "").trim();
     const pw = String(b.password || "");
@@ -84,14 +92,14 @@ Deno.serve(async (req) => {
   const { data: tp } = await sb.from("profiles").select("is_admin,user_admin").eq("user_id", id).maybeSingle();
   if (tp?.is_admin || tp?.user_admin) return out({ error: "Логины руководителей здесь не меняются" }, 403);
 
-  if (act === "password") {
+  if (action === "password") {
     const pw = String(b.password || "");
     if (!pwOk(pw)) return out({ error: "Пароль не короче 8 символов" }, 400);
     const { error } = await sb.auth.admin.updateUserById(id, { password: pw });
     return error ? out({ error: error.message }, 500) : out({ ok: true });
   }
-  if (act === "off" || act === "on") {
-    const off = act === "off";
+  if (action === "off" || action === "on") {
+    const off = action === "off";
     if (!tp) return out({ error: "У логина нет профиля" }, 400);
     const { error: pe } = await sb.from("profiles").update({ disabled: off }).eq("user_id", id);
     if (pe) return out({ error: pe.message }, 500);
