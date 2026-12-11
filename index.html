@@ -48,7 +48,7 @@ async function ensureLogin(){
   loginP=(async()=>{
     try{const s=JSON.parse(lsGet(SK)||'null');if(s){sess=s;await token()}}catch(e){sess=null}
     if(!sess){if(document.body)await loginUI();else await new Promise(r=>addEventListener('DOMContentLoaded',r)).then(loginUI)}
-    const r=await withRetry(()=>rest('profiles?user_id=eq.'+sess.uid+'&select=old_uid,name,is_admin'),5);const a=await r.json();
+    const r=await withRetry(()=>rest('profiles?user_id=eq.'+sess.uid+'&select=*'),5);const a=await r.json();
     if(!a.length)throw new Error('Нет профиля');prof=a[0];try{const g=await rest('grants?old_uid=eq.'+encodeURIComponent(prof.old_uid)+'&select=prefix');window.__GR=(await g.json()).map(x=>x.prefix)}catch(e){window.__GR=[]}
   })();
   loginP.catch(()=>{setTimeout(()=>{loginP=null},0)});
@@ -106,6 +106,10 @@ setInterval(()=>{if(document.hidden||!sess)return;listeners.forEach(l=>l.run())}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&sess)listeners.forEach(l=>l.run())});
 const db={collection:collRef};
 const user={async id(){await ensureLogin();return prof.old_uid},async isOwner(){await ensureLogin();return !!prof.is_admin},
+  async canUsers(){await ensureLogin();return !!prof.user_admin},
+  /* логины сотрудников: функция crm-users на сервере, проверяет владельца сама; ключи администратора только там */
+  async users(body){await ensureLogin();const t=await token();let r;try{r=await fetch(URL_+'/functions/v1/crm-users',{method:'POST',headers:{apikey:PUB,Authorization:'Bearer '+t,'Content-Type':'application/json'},body:JSON.stringify(body)})}catch(e){throw new Error('Нет связи')}
+    let j={};try{j=await r.json()}catch(e){}if(!r.ok||j.error)throw new Error(j.error||('Ошибка '+r.status));return j},
   async allProfiles(){await ensureLogin();const r=await rest('profiles?select=old_uid,name');return await r.json()},
   async profiles(ids){await ensureLogin();const r=await rest('profiles?select=old_uid,name');const a=await r.json();const m={};a.forEach(x=>m[x.old_uid]=x.name);return Object.fromEntries(ids.map(i=>[i,{id:i,name:m[i]||''}]))}};
 const downloads={async save({filename,data}){if(!(data instanceof Blob)){const x=(filename.split('.').pop()||'').toLowerCase();data=new Blob([data],{type:x==='html'?'text/html;charset=utf-8':x==='xlsx'?'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':x==='pdf'?'application/pdf':x==='csv'?'text/csv;charset=utf-8':'application/octet-stream'})}const a=document.createElement('a');a.href=URL.createObjectURL(data);a.download=filename;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},2000)}};
@@ -572,7 +576,7 @@ const PERS=['activities','agro','deals','tasks','plans','districts','quotes']; /
 const COLS=SHARED.concat(PERS);
 const S={activities:[],agro:[],deals:[],tasks:[],quotes:[],products:[],districts:[],plans:[],settings:[],catalog:[]};
 const store={},subs={},dSl={};
-let viewAs='',myUid='',isOwner=false,REG=[],myReg=null,regReady=false,names={};
+let canUsers=false,viewAs='',myUid='',isOwner=false,REG=[],myReg=null,regReady=false,names={};
 let FARMS=[],farmsFor=null,farmsUnsub=null,farmErr='';
 let db=null,mcp=null,ready=false,loaded=new Set(),dirty=false,rt=null;
 let tab=ls('crm_tab')||'dash',qsel='',wk='',reg='',dist='',me='';
@@ -889,7 +893,7 @@ async function init(){
   try{db=await window.claude?.use?.('db')}catch(e){db=null}
   try{mcp=await window.claude?.use?.('mcp')}catch(e){mcp=null}
   let user=null;try{user=await window.claude?.use?.('user')}catch(e){}
-  if(user){try{myUid=(await user.id())||'';isOwner=!!(await user.isOwner())}catch(e){}}
+  if(user){try{myUid=(await user.id())||'';isOwner=!!(await user.isOwner());canUsers=!!(await user.canUsers())}catch(e){}}
   {const pl=document.getElementById('planLink');if(pl)pl.hidden=isAgro()||isLite();const wl=document.getElementById('wbLink');if(wl)wl.hidden=isAcct();const sl=document.getElementById('stockLink');if(sl)sl.hidden=!(STOCK_PUBLIC||isOwner||isAcct())}
   if(isOwner)me=ls('crm_me')||'';
   if(!db||!myUid){ready=true;$('#banner').innerHTML='<div class="banner">Личный кабинет недоступен. Откройте страницу по ссылке из своего аккаунта Claude: иначе данные не сохранятся.</div>';render();return}
@@ -3420,11 +3424,44 @@ function rolesPanel(){
   if(!people.length)return '<div class="panel"><h3>Сотрудники и роли</h3><p class="muted">Загрузка списка пользователей…</p></div>';
   const mopts=[...new Set(managers().concat(DIRS()))];
   const cell=(u,k)=>`<td style="text-align:center"><input type="checkbox" data-role="${k}" data-u="${esc(u)}"${ROLE(k).includes(u)?' checked':''} aria-label="${esc(k)}"></td>`;
-  return `<div class="panel"><h3>Сотрудники и роли</h3><p class="muted" style="margin:0 0 8px;font-size:12.5px">Всё сохраняется сразу, у сотрудника действует после обновления страницы. Наведите на заголовок роли — будет полное описание. Новые логины создаёт Claude по вашей просьбе.</p>
+  return `<div class="panel"><h3>Сотрудники и роли</h3><p class="muted" style="margin:0 0 8px;font-size:12.5px">Всё сохраняется сразу, у сотрудника действует после обновления страницы. Наведите на заголовок роли — будет полное описание. Логины добавляются и убираются в блоке «Логины» выше.</p>
   <div class="tbl"><table class="dtab"><thead><tr><th style="text-align:left">Сотрудник</th><th style="text-align:left">Менеджер в CRM</th>${ROLE_L.map(([k,l])=>`<th title="${esc(l)}">${esc(ROLE_SH[k]||l)}</th>`).join('')}<th></th></tr></thead><tbody>
   ${people.map(([u,n,r])=>`<tr><td style="white-space:nowrap">${esc(n)}</td><td>${r?`<select id="rg_${esc(u)}" aria-label="Менеджер в CRM">${mopts.concat(mopts.includes(r.manager)?[]:[r.manager]).map(m=>`<option${m===r.manager?' selected':''}>${esc(m)}</option>`).join('')}</select>`:'<span class="muted">—</span>'}</td>${ROLE_L.map(([k])=>cell(u,k)).join('')}<td class="r">${r?`<button class="btn sm danger" data-act="reg-del" data-id="${esc(u)}" title="Отвязать логин от менеджера" aria-label="Убрать">×</button>`:''}</td></tr>`).join('')}</tbody></table></div>
   ${(()=>{const have=new Set(REG.map(r=>r.manager));const miss=DEFAULT_MGRS.map(x=>x.n).filter(n=>!have.has(n));return miss.length?`<div class="muted" style="margin-top:6px;font-size:12.5px">Ещё не входили: ${miss.map(esc).join(', ')}</div>`:''})()}</div>`;
 }
+/* ---------- логины (только владелец: profiles.user_admin, проверка на сервере) ---------- */
+let UA={list:null,busy:false,msg:'',err:false,f:{login:'',name:'',pw:''},arm:'',pwFor:'',pwNew:'',shown:null};
+const uaPw=()=>{const c='abcdefghijkmnpqrstuvwxyz23456789';const a=new Uint32Array(10);crypto.getRandomValues(a);return [...a].map(x=>c[x%c.length]).join('')};
+async function uaCall(body,okMsg){UA.busy=true;UA.msg='';render();
+  try{const u=await window.claude.use('user');const r=await u.users(body);if(body.action==='list')UA.list=r.users||[];else{UA.msg=okMsg||'Готово';UA.err=false;UA.list=(await u.users({action:'list'})).users||[]}return r}
+  catch(e){UA.msg=String(e&&e.message||e);UA.err=true;return null}finally{UA.busy=false;render()}}
+function usersPanel(){
+  if(!UA.list&&!UA.busy&&!UA.msg)setTimeout(()=>uaCall({action:'list'}),0);
+  const L=(UA.list||[]).slice().sort((a,b)=>(a.off-b.off)||String(a.name||a.login).localeCompare(String(b.name||b.login),'ru'));
+  const dt=x=>x?new Date(x).toLocaleDateString('ru-RU'):'не входил';
+  const row=x=>{const lock=x.admin||x.owner;
+    const btns=lock?'<span class="muted" style="font-size:12px">руководитель</span>'
+      :x.off?`<button class="btn sm" data-act="ua-on" data-id="${esc(x.id)}">Вернуть</button>`
+      :`<button class="btn sm" data-act="ua-pw" data-id="${esc(x.id)}">Сменить пароль</button> <button class="btn sm danger" data-act="ua-off" data-id="${esc(x.id)}">${UA.arm===x.id?'Точно убрать?':'Убрать'}</button>`;
+    const pw=UA.pwFor===x.id?`<tr><td colspan="4"><form id="uaPwForm" class="row" style="gap:6px"><input data-ua="pwNew" value="${esc(UA.pwNew)}" placeholder="Новый пароль" autocomplete="off" style="padding:5px 8px"><button class="btn sm pri" type="submit">Сохранить</button><button class="btn sm" type="button" data-act="ua-pw" data-id="">Отмена</button></form></td></tr>`:'';
+    const dim=x.off?'opacity:.55;':'';return `<tr><td style="${dim}white-space:nowrap">${esc(x.name||'—')}</td><td style="${dim}"><code>${esc(x.login)}</code></td><td class="muted" style="${dim}font-size:12.5px">${x.off?'убран':esc(dt(x.last))}</td><td class="r" style="white-space:nowrap">${btns}</td></tr>`+pw};
+  const sh=UA.shown?`<div class="banner" style="margin:8px 0">Передайте сотруднику: логин <b>${esc(UA.shown.login)}</b>, пароль <b>${esc(UA.shown.pw)}</b>. Пароль больше нигде не показывается. <button class="btn sm" data-act="ua-hide">Скрыть</button></div>`:'';
+  return `<div class="panel"><h3>Логины</h3>
+  <p class="muted" style="margin:0 0 8px;font-size:12.5px">Видно только вам. Новый сотрудник входит с этим логином и паролем, при первом входе выбирает себя в списке менеджеров, роли и районы назначаются ниже. «Убрать» сразу закрывает вход, его записи в CRM остаются; «Вернуть» открывает снова.</p>
+  <form id="uaForm" style="display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end;margin-bottom:8px">
+   <label class="fld" style="flex:1 1 200px"><span>Фамилия Имя</span><input data-ua="name" value="${esc(UA.f.name)}" placeholder="Иванов Иван" autocomplete="off"></label>
+   <label class="fld" style="flex:1 1 160px"><span>Логин (латиницей)</span><input data-ua="login" value="${esc(UA.f.login)}" placeholder="ivanov" autocomplete="off" autocapitalize="off"></label>
+   <label class="fld" style="flex:1 1 160px"><span>Пароль <a href="#" data-act="ua-gen" style="font-size:11.5px">придумать</a></span><input data-ua="pw" value="${esc(UA.f.pw)}" autocomplete="new-password"></label>
+   <button class="btn pri" type="submit"${UA.busy?' disabled':''}>+ Добавить</button></form>
+  ${UA.msg?`<div style="font-size:13px;margin-bottom:6px;color:${UA.err?'#b3261e':'inherit'}">${esc(UA.msg)}</div>`:''}${sh}
+  ${UA.list?`<div class="tbl"><table class="dtab"><thead><tr><th style="text-align:left">Сотрудник</th><th style="text-align:left">Логин</th><th style="text-align:left">Последний вход</th><th></th></tr></thead><tbody>${L.map(row).join('')}</tbody></table></div>`:`<p class="muted">${UA.busy?'Загрузка…':''}</p>`}</div>`;
+}
+document.addEventListener('input',e=>{const t=e.target;if(!t||!t.dataset||!t.dataset.ua)return;const k=t.dataset.ua;if(k==='pwNew')UA.pwNew=t.value;else UA.f[k]=t.value});
+document.addEventListener('submit',async e=>{const f=e.target;if(!f||!canUsers)return;
+  if(f.id==='uaForm'){e.preventDefault();const b={action:'create',login:UA.f.login.trim().toLowerCase(),name:UA.f.name.trim(),password:UA.f.pw};
+    const r=await uaCall(b,'Логин '+b.login+' создан');if(r){UA.shown={login:b.login,pw:b.password};UA.f={login:'',name:'',pw:''};render()}}
+  else if(f.id==='uaPwForm'){e.preventDefault();const x=(UA.list||[]).find(u=>u.id===UA.pwFor);const pw=UA.pwNew;
+    const r=await uaCall({action:'password',id:UA.pwFor,password:pw},'Пароль изменён');if(r){UA.shown={login:x?x.login:'',pw};UA.pwFor='';UA.pwNew='';render()}}});
 let accM='',accArm='';
 const REG_ORD=['Акмолинская область','СКО','Костанайская область','Алматинская область','Жамбылская область','Жетысуская область'];
 function accPanel(){
@@ -3484,10 +3521,11 @@ let dSub=(()=>{try{return localStorage.getItem('crm_dsub')||'people'}catch(e){re
 function vData(){
   loadPNames();
   const N=norms();
-  if(!farmIdx&&db)loadFarmIdx().then(()=>{if(tab==='data')render()});
+  /* перерисовка только если индекс появился: иначе render→loadFarmIdx (сразу выходит, пока занят)→render зацикливается */
+  if(!farmIdx&&db)loadFarmIdx().then(()=>{if(tab==='data'&&farmIdx)render()});
   const dsc=dupScan(),dn=dsc.blank.length+dsc.dups.length;
   const nav=`<div class="row" role="group" aria-label="Раздел" style="margin-bottom:12px"><button class="btn sm${dSub==='people'?' pri':''}" data-act="d-sub" data-arg="people">Сотрудники и структура</button><button class="btn sm${dSub==='svc'?' pri':''}" data-act="d-sub" data-arg="svc">Сервис и настройки${dn?' · '+dn:''}</button></div>`;
-  if(dSub!=='svc')return nav+`<div style="display:grid;gap:12px">${rolesPanel()}<div class="panel">${orgBlock()}</div>${isOwner?accPanel():''}</div>`;
+  if(dSub!=='svc')return nav+`<div style="display:grid;gap:12px">${canUsers?usersPanel():''}${rolesPanel()}<div class="panel">${orgBlock()}</div>${isOwner?accPanel():''}</div>`;
   const st=[['Взаимодействий',S.activities.length],['Выездов агронома',S.agro.length],['Районов',S.districts.length],['Хозяйств',S.districts.reduce((s,d)=>s+(d.farmCount||0),0)],['Сделок',S.deals.length],['Задач',S.tasks.length]];
   return nav+`<div class="dgrid">
     <div class="panel"><h3>В базе</h3><div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px">${st.map(([k,v])=>`<div><div class="num" style="font-size:18px;font-weight:700">${fmt(v)}</div><div class="muted" style="font-size:11.5px">${k}</div></div>`).join('')}</div></div>
@@ -3839,6 +3877,11 @@ document.addEventListener('click',async e=>{
   else if(a==='edit-agro')agroForm(id);
   else if(a==='ask-who')askWho();
   else if(a==='reg-test'){try{await db.collection('reg').doc(myUid).set({manager:'Лейман Виктор',test:true,at:Date.now()});toast('Готово. Выберите вверху «Как: Лейман Виктор»')}catch(err){toast('Не удалось закрепить')}}
+  else if(a==='ua-gen'){UA.f.pw=uaPw();render()}
+  else if(a==='ua-hide'){UA.shown=null;render()}
+  else if(a==='ua-pw'&&canUsers){UA.pwFor=id||'';UA.pwNew=id?uaPw():'';UA.arm='';render()}
+  else if(a==='ua-off'&&canUsers){if(UA.arm!==id){UA.arm=id;render();return}UA.arm='';await uaCall({action:'off',id},'Вход закрыт')}
+  else if(a==='ua-on'&&canUsers){await uaCall({action:'on',id},'Вход открыт снова')}
   else if(a==='reg-del'){try{await db.collection('reg').doc(id).delete()}catch(err){toast('Не удалось убрать')}}
   else if(a==='migrate'||a==='migrate-del')runMigrate(a==='migrate-del');
   else if(a==='prod-sub'){cf.sub=arg;render()}
