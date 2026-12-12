@@ -87,23 +87,45 @@ function collRef(path){return {
   async get(){await ensureLogin();return mkSnap(path,await fetchColl(path))},
   where(f,op,v){const o={'>=':'gte','==':'eq','>':'gt','<':'lt','<=':'lte'}[op]||'eq';
     return {async get(){await ensureLogin();return mkSnap(path,await fetchColl(path,'&data->>'+f+'='+o+'.'+enc(v)))}}},
+  /* дешёвая подпись коллекции: число документов + время последней правки (ответ ~50 байт) */
+  async sig(){await ensureLogin();const r=await withRetry(()=>rest('docs?coll=eq.'+enc(path)+'&select=updated_at&order=updated_at.desc&limit=1',{headers:{Prefer:'count=exact'}}));
+    const a=await r.json();const cr=r.headers.get('content-range')||'',n=+(cr.split('/')[1])||0,t=a[0]?a[0].updated_at:'';return {s:n+'|'+t,n,t}},
   onSnapshot(cb,eb){
-    let stop=false,sig=null;
-    const run=async(force)=>{
+    /* при изменении докачиваем только изменённые документы (updated_at не раньше прошлой отметки),
+       а не всю коллекцию; если не сходится число документов (удаление) — читаем целиком. Раз в 30 минут — всегда целиком. */
+    let stop=false,sig=null,rows=null,tmax='',fullAt=0;
+    const run=async(force,pre)=>{
       try{
-        const r=await withRetry(()=>rest('docs?coll=eq.'+enc(path)+'&select=updated_at&order=updated_at.desc&limit=1',{headers:{Prefer:'count=exact'}}));
-        const a=await r.json();const s=(r.headers.get('content-range')||'')+'|'+(a[0]?a[0].updated_at:'');
-        if(!force&&s===sig)return;
-        const rows=await withRetry(()=>fetchColl(path));sig=s;if(!stop)cb(mkSnap(path,rows));
+        const g=pre||await this.sig();
+        if(!force&&g.s===sig)return;
+        let next=null;
+        if(rows&&tmax&&Date.now()-fullAt<18e5){
+          const ch=await withRetry(()=>fetchColl(path,'&updated_at=gte.'+enc(tmax)));
+          const m=new Map(rows.map(x=>[x.id,x]));ch.forEach(x=>m.set(x.id,x));
+          if(m.size===g.n)next=[...m.values()];
+        }
+        if(!next){next=await withRetry(()=>fetchColl(path));fullAt=Date.now()}
+        rows=next;tmax=g.t;sig=g.s;if(!stop)cb(mkSnap(path,rows));
       }catch(e){if(eb&&!stop&&!UNLOADING)eb(e)}
     };
-    const l={path,run:()=>run(false),force:()=>run(true)};listeners.push(l);ensureLogin().then(()=>run(true));
+    const l={path,run:pre=>run(false,pre),force:()=>run(true)};listeners.push(l);ensureLogin().then(()=>run(true));
     return ()=>{stop=true;const i=listeners.indexOf(l);if(i>=0)listeners.splice(i,1)};
   }
 }}
 function bump(path){setTimeout(()=>listeners.filter(l=>l.path===path).forEach(l=>(l.force||l.run)()),50)}
-setInterval(()=>{if(document.hidden||!sess)return;listeners.forEach(l=>l.run())},20000);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&sess)listeners.forEach(l=>l.run())});
+/* раз в 20 секунд: подписи всех открытых коллекций одним запросом (функция базы coll_sigs),
+   а не отдельным запросом на каждую коллекцию; если функции в базе нет — по-старому, по одной */
+let SIGRPC=true;
+async function tickAll(){
+  if(document.hidden||!sess)return;
+  const ls=[...listeners],cols=[...new Set(ls.filter(l=>l.force).map(l=>l.path))];let m=null;
+  if(SIGRPC&&cols.length){try{const r=await rest('rpc/coll_sigs',{method:'POST',body:{p:cols}});const a=await r.json();
+    m=new Map(cols.map(c=>[c,{n:0,t:''}]));(a||[]).forEach(x=>m.set(x.coll,{n:+x.n||0,t:x.t||''}));m.forEach(v=>v.s=v.n+'|'+v.t)}
+    catch(e){m=null;if(e&&e.code==='bad_request')SIGRPC=false}}
+  ls.forEach(l=>l.run(m&&l.force?m.get(l.path):undefined));
+}
+setInterval(tickAll,20000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&sess)tickAll()});
 const db={collection:collRef};
 const user={async id(){await ensureLogin();return prof.old_uid},async isOwner(){await ensureLogin();return !!prof.is_admin},
   async canUsers(){await ensureLogin();return !!prof.user_admin},
@@ -842,12 +864,17 @@ function pPump(){
     let ref=null,cut=null;
     if(p.c==='activities'&&p.ok&&Date.now()-(p.full||0)<FULL_MS){try{const c0=hotCut(),q=db.collection(pathOf(p.c,p.u)).where('date','>=',c0);if(q&&typeof q.get==='function'){ref=q;cut=c0}}catch(e){}}
     if(!ref)ref=colRef(p.c,p.u);
-    ref.get().then(s=>{p.ok=true;if(!cut)p.full=Date.now();p.onSnap(s,true,cut)},e=>{if(!p.ok)p.onErr(e)}).finally(()=>{pRun--;setTimeout(pPump,40)})}
+    /* сначала дешёвая подпись коллекции: если в кабинете ничего не менялось, данные заново не качаем */
+    const base=db.collection(pathOf(p.c,p.u));
+    (async()=>{let g=null;try{g=await base.sig()}catch(e){}
+      if(p.ok&&g&&p.sig===g.s)return;
+      const s=await ref.get();p.ok=true;if(!cut)p.full=Date.now();if(g)p.sig=g.s;p.onSnap(s,true,cut)})()
+      .catch(e=>{if(!p.ok)p.onErr(e)}).finally(()=>{pRun--;setTimeout(pPump,40)})}
 }
 /* журнал опрашиваем каждые 6 минут, сделки/заявки/агроном — раз в 15, районы/планы — раз в 30 */
 const pollEvery=c=>c==='quotes'?12e4:c==='activities'?36e4:(c==='deals'||c==='agro')?9e5:18e5;
 const pollAll=()=>{if(document.visibilityState!=='visible')return;const now=Date.now();PQ.forEach((p,k)=>{if(now-(p.last||0)>=pollEvery(p.c)-5e3)pollQ(k)})};
-const pollNow=k=>{const p=PQ.get(k);if(p){p.full=0;pollQ(k)}};
+const pollNow=k=>{const p=PQ.get(k);if(p){p.full=0;p.sig=null;pollQ(k)}};
 setInterval(pollAll,60000);
 setInterval(()=>{if(!document.hidden&&typeof wbSheetsPaint==='function')wbSheetsPaint()},60000);
 document.addEventListener('visibilitychange',pollAll);
@@ -1317,6 +1344,16 @@ function idxPaint(){
    При каждом заходе читаем всю коллекцию fidx (десятки чтений, не тысячи),
    поэтому индекс всегда полный. Сырые хозяйства района читаем только если у
    района ещё нет индекса или он правился в этой сессии. */
+/* общий индекс (fidx_list) весит до ~1 МБ: держим последний ответ в памяти и не качаем заново,
+   если он моложе 10 минут или (у руководства) коллекция fidx не менялась. Свои правки районов
+   и так перечитываются напрямую (idxDirty), так что свежесть не страдает. */
+let FXC=null;
+async function fidxGet(){
+  let g=null;if(isAdm()){try{const q=await db.collection('fidx').sig();if(q.n>0)g=q.s}catch(e){}}
+  if(FXC&&((g&&g===FXC.g)||Date.now()-FXC.t<6e5))return new Map(FXC.m);
+  const a=await window.__sbRpc('fidx_list');const m=new Map();(a||[]).forEach(x=>m.set(x.id,x.data||{}));
+  FXC={t:Date.now(),g,m};return new Map(m);
+}
 async function loadFarmIdx(force){
   if(farmIdxBusy&&force){reloadIdx(2500);return}
   if(!db||!ready||farmIdxBusy||(idxReady&&!force))return;
@@ -1336,7 +1373,7 @@ async function loadFarmIdx(force){
     }
     /* общий индекс: вся коллекция fidx одним запросом */
     let have=new Map(),ok=false;
-    try{const a=await window.__sbRpc('fidx_list');(a||[]).forEach(x=>have.set(x.id,x.data||{}));ok=true}catch(e){console.warn('fidx_list',e)}
+    try{have=await fidxGet();ok=true}catch(e){console.warn('fidx_list',e)}
     if(ok&&!isAdm()&&myMgrN()){const me=myMgrN();let nu=false;have.forEach(e=>{if(!e||!e.j||e.j.indexOf(me)<0)return;try{JSON.parse(e.j).forEach(r=>{if(r&&r[13]===me&&!MYFD.has(r[8])){MYFD.add(r[8]);nu=true}})}catch(x){}});
       if(nu)setTimeout(()=>{rebuild('districts');render();reloadIdx(800)},0)}
     if(ok&&isAdm()){let nu=false;have.forEach((e,k)=>{const p=k.lastIndexOf('_d_');const u=p>0?k.slice(0,p):'';if(u&&!FXU.has(u)&&!(store.districts||{})[u]&&u!==myUid){FXU.add(u);nu=true}});if(nu)setTimeout(ensureSubs,0)}
@@ -3993,8 +4030,8 @@ renderBell();init();
 </script>
 
 <script>
-/* автообновление: раз в 2 часа и сразу после выхода новой версии сайта — только когда не открыта форма и ничего не вводится */
-(()=>{const T0=Date.now(),EVERY=2*36e5;let base=null,want=false;
+/* автообновление: раз в 12 часов (данные и так обновляются на лету) и сразу после выхода новой версии сайта — только когда не открыта форма и ничего не вводится */
+(()=>{const T0=Date.now(),EVERY=12*36e5;let base=null,want=false;
 const busy=()=>{const m=['#modal','#modal2'].some(q=>{const e=document.querySelector(q);return e&&!e.hidden&&e.innerHTML.trim()});
   const a=document.activeElement;const typing=a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&a.id!=='gq';const qa=[...document.querySelectorAll('input[id^="qa_"],textarea[id^="qa_"]')].some(e=>e.type!=='date'&&e.value.trim());return m||typing||qa||!!document.querySelector('#lg_e')};
 const sig=async()=>{try{const r=await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'});const t=await r.text();let h=0;for(let i=0;i<t.length;i+=7)h=(h*31+t.charCodeAt(i))|0;return t.length+':'+h}catch(e){return null}};

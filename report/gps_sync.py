@@ -25,12 +25,13 @@ def sb(q):
         a=http(SB+'/rest/v1/docs?'+q,h={**SH,'Range':f'{f}-{f+999}'});out+=a
         if len(a)<1000:return out
         f+=1000
-farms=sb('coll=like.*%2Ffarms&select=coll,data');dists={(r['coll'].split('/')[1],r['id']):r['data'] for r in sb('coll=like.*%2Fdistricts&select=coll,id,data')}
+# только нужные поля, а не целые карточки хозяйств: в 5 раз меньше трафика Supabase
+farms=[{'coll':r['coll'],'data':r} for r in sb('coll=like.*%2Ffarms&select=coll,name:data->>name,settlement:data->>settlement')];dists={(r['coll'].split('/')[1],r['id']):r['data'] for r in sb('coll=like.*%2Fdistricts&select=coll,id,data')}
 norm=lambda s:re.sub(r'^(с|г|п|пос|ст|а|аул)\.\s*','',(s or '').strip().lower()).replace('ё','е')
 byS={}
 for r in farms:
     p=r['coll'].split('/');dn=(dists.get((p[1],p[3])) or {}).get('name','')
-    byS.setdefault(norm(r['data'].get('settlement')),[]).append((dn.lower(),r['data'].get('name','')))
+    byS.setdefault(norm(r['data'].get('settlement')),[]).append((dn.lower(),r['data'].get('name') or ''))
 def km(a,b,c,d):
     R=6371;x=math.radians;return 2*R*math.asin(math.sqrt(math.sin(x(c-a)/2)**2+math.cos(x(a))*math.cos(x(c))*math.sin(x(d-b)/2)**2))
 geo={}
