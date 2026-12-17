@@ -244,7 +244,7 @@ td small{display:block}small{color:var(--muted);font-size:11.5px}
 #drawer label{display:block;font-size:12px;color:var(--muted);margin-bottom:12px}
 #drawer input:not([type=checkbox]),#drawer select{display:block;width:100%;margin-top:4px;padding:8px 10px;font-size:14px}
 .g2{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}
-table.ed{width:100%}table.ed input{margin:0!important;padding:6px 8px!important;text-align:right;min-width:70px}
+table.ed{width:100%}table.ed input.neg{color:var(--bad)}table.ed input::placeholder{color:var(--muted)}table.ed input{margin:0!important;padding:6px 8px!important;text-align:right;min-width:70px}
 table.ed td,table.ed th{padding:6px;border:0;text-align:right;background:none;position:static}
 table.ed th:first-child,table.ed td:first-child{text-align:left}
 .calc{background:var(--accent-soft);border-radius:8px;padding:10px 12px;margin:2px 0 14px;font-size:13px}
@@ -328,9 +328,12 @@ async function saveMeta(patch){
   D.meta={...D.meta,...patch};await put('stk/meta','upd',D.meta)}
 
 /* ---------- расчёты ---------- */
-function calc(p,wi){let c=0,s=0,sold=0,free=0;
-  p.w.forEach((w,i)=>{if(wi<0||wi===i){c+=w.c;s+=w.s;sold+=w.p;free+=w.s-(w.c-w.p);}});
-  return{c,s,sold,free};}
+/* «Свободно»: если вписано вручную (w.f), берём его, иначе остаток − (контракты − продано) */
+const hasF=w=>w.f!=null&&w.f!=='';
+const freeOf=w=>hasF(w)?w.f:w.s-(w.c-w.p);
+function calc(p,wi){let c=0,s=0,sold=0,free=0,man=false;
+  p.w.forEach((w,i)=>{if(wi<0||wi===i){c+=w.c;s+=w.s;sold+=w.p;free+=freeOf(w);if(hasF(w))man=true;}});
+  return{c,s,sold,free,man};}
 const whIdx=()=>S.wh==='all'?-1:WH.indexOf(S.wh);
 const dzEnd=c=>c.start-c.paid;
 function mgrStat(m){const cs=D.contractors.filter(c=>c.manager===m.name);
@@ -361,7 +364,7 @@ function stockPage(){
     <div class="kpi"><div class="l">Законтрактовано</div><div class="v">${fmt(c)}</div></div>
     <div class="kpi"><div class="l">Продано</div><div class="v">${fmt(sold)}</div><div class="s">${c?fmt(sold/c*100,0):0}% от контрактов</div></div>
     <div class="kpi"><div class="l">Остаток на складах</div><div class="v">${fmt(s)}</div></div>
-    <div class="kpi"><div class="l">Свободно к продаже</div><div class="v">${sgn(free)}</div><div class="s">остаток − (контракты − продано)</div></div>
+    <div class="kpi"><div class="l">Свободно к продаже</div><div class="v">${sgn(free)}</div><div class="s">остаток − (контракты − продано)${all.some(x=>x.man)?', часть вписана вручную':''}</div></div>
     <div class="kpi ${def?'bad':''}"><div class="l">Не хватает под контракты</div><div class="v">${def}<small>${def===1?'препарат':'препаратов'}</small></div><div class="s">свободно меньше нуля</div></div>
   </div>
   <div class="tools">
@@ -371,7 +374,7 @@ function stockPage(){
     <label class="chk"><input type="checkbox" data-act="onlyDef" ${S.onlyDef?'checked':''}> Только «не хватает»</label>
   </div>
   <div id="tbl"></div>
-  <p class="note">«Свободно к продаже» = остаток на складе − (законтрактовано − уже продано). Минус значит: под контракты нужно больше, чем лежит на складе. ${S.wh!=='all'?'Препараты без движения на этом складе скрыты. ':'Нажмите на строку — увидите разбивку по складам. '}</p>`;
+  <p class="note">«Свободно к продаже» = остаток на складе − (законтрактовано − уже продано), если не вписано вручную (значок ✎ в строке). Минус значит: под контракты нужно больше, чем лежит на складе. ${S.wh!=='all'?'Препараты без движения на этом складе скрыты. ':'Нажмите на строку — увидите разбивку по складам. '}</p>`;
 }
 function stockTable(){
   const wi=whIdx(),all=S.wh==='all';
@@ -394,10 +397,10 @@ function stockTable(){
      <td class="n">${fmt(r.c)}</td>
      <td class="n"><div class="sold"><span>${fmt(r.sold)}</span><span class="bar"><i style="width:${pc==null?0:Math.min(100,pc)}%"></i></span><small>${pc==null?'—':fmt(pc,0)+'%'}</small></div></td>
      <td class="n">${fmt(r.s)}</td>
-     <td class="n">${r.free<0?`<span class="neg">${sgn(r.free)}<em>не хватает</em></span>`:r.free===0?'<span class="muted">0</span>':fmt(r.free)}</td>
+     <td class="n">${r.free<0?`<span class="neg">${sgn(r.free)}<em>не хватает</em></span>`:r.free===0?'<span class="muted">0</span>':fmt(r.free)}${r.man?'<small class="muted" title="Свободно вписано вручную"> ✎</small>':''}</td>
      ${EDIT?`<td class="n"><button class="ib" title="Изменить" aria-label="Изменить ${esc(r.p.name)}" data-act="edit-stock" data-id="${esc(r.p.id)}">✎</button></td>`:''}</tr>`;
     if(open)h+=`<tr class="sub"><td colspan="${cols}"><table class="mini"><thead><tr><th>Склад</th><th class="n">Контракты</th><th class="n">Продано</th><th class="n">Остаток</th><th class="n">Свободно</th></tr></thead><tbody>${
-      r.p.w.map((w,i)=>{const f=w.s-(w.c-w.p);return`<tr><td>${WH[i]}</td><td class="n">${fmt(w.c)}</td><td class="n">${fmt(w.p)}</td><td class="n">${fmt(w.s)}</td><td class="n ${f<0?'neg':''}">${sgn(f)}</td></tr>`;}).join('')}</tbody></table></td></tr>`;
+      r.p.w.map((w,i)=>{const f=freeOf(w);return`<tr><td>${WH[i]}</td><td class="n">${fmt(w.c)}</td><td class="n">${fmt(w.p)}</td><td class="n">${fmt(w.s)}</td><td class="n ${f<0?'neg':''}">${sgn(f)}${hasF(w)?' <small class="muted">вручную</small>':''}</td></tr>`;}).join('')}</tbody></table></td></tr>`;
     return h;}).join('');
   const t={c:sum(rows,r=>r.c),sold:sum(rows,r=>r.sold),s:sum(rows,r=>r.s),free:sum(rows,r=>r.free),plan:sum(rows,r=>r.p.plan)};
   $('#tbl').innerHTML=`<div class="tw"><table><thead><tr>${th('name','Препарат','')}${all?th('plan','План сезона'):''}${th('c','Законтрактовано')}${th('sold','Продано')}${th('s','Остаток на складе')}${th('free','Свободно к продаже')}${EDIT?'<th></th>':''}</tr></thead>
@@ -473,7 +476,7 @@ function dzTable(){
 function openDrawer(kind,id,m){
   let draft;
   if(kind==='stock'){const p=id?D.stock.find(x=>x.id===id):{name:'',plan:0,w:WH.map(()=>({c:0,s:0,p:0}))};
-    draft={name:p.name,plan:p.plan||'',w:p.w.map(w=>({c:w.c||'',s:w.s||'',p:w.p||''}))};}
+    draft={name:p.name,plan:p.plan||'',w:p.w.map(w=>({c:w.c||'',s:w.s||'',p:w.p||'',f:hasF(w)?String(w.f):''}))};}
   else if(kind==='ctr'){const c=id?D.contractors.find(x=>x.id===id):{name:'',branch:'Кокшетау',manager:(D.managers[0]||{}).name||'',start:0,paid:0,overdue:0,deadline:'',prepayDate:'',prepaySum:0};
     draft={name:c.name,branch:c.branch,manager:c.manager,start:c.start||'',paid:c.paid||'',overdue:c.overdue||'',deadline:c.deadline||'',prepayDate:c.prepayDate||'',prepaySum:c.prepaySum||''};}
   else{const mm=D.managers.find(x=>x.name===m);draft={realized:mm.realized};}
@@ -491,9 +494,9 @@ function renderDrawer(){
     <div class="g2"><label>Название<input data-f="name" value="${esc(p.name)}" autocomplete="off"></label>
     <label>План продаж на сезон, л/кг<input data-f="plan" inputmode="decimal" value="${esc(p.plan)}"></label></div>
     <table class="ed"><thead><tr><th>Склад</th><th>Контракты</th><th>Продали</th><th>Остаток</th><th>Свободно</th></tr></thead><tbody>
-    ${WH.map((w,i)=>`<tr><td>${w}</td>${['c','p','s'].map(f=>`<td><input data-f="w${i}${f}" inputmode="decimal" value="${esc(p.w[i][f])}" aria-label="${w}: ${f==='c'?'контракты':f==='p'?'продали':'остаток'}"></td>`).join('')}<td class="n" id="fr${i}"></td></tr>`).join('')}
+    ${WH.map((w,i)=>`<tr><td>${w}</td>${['c','p','s'].map(f=>`<td><input data-f="w${i}${f}" inputmode="decimal" value="${esc(p.w[i][f])}" aria-label="${w}: ${f==='c'?'контракты':f==='p'?'продали':'остаток'}"></td>`).join('')}<td><input data-f="w${i}f" inputmode="decimal" value="${esc(p.w[i].f)}" id="fr${i}" aria-label="${w}: свободно"></td></tr>`).join('')}
     </tbody><tfoot><tr><td><b>Всего</b></td><td class="n" id="tc"></td><td class="n" id="tp"></td><td class="n" id="ts"></td><td class="n" id="tf"></td></tr></tfoot></table>
-    <p class="note">Свободно считается само: остаток − (контракты − продали).</p>`;}
+    <p class="note">Свободно считается само: остаток − (контракты − продали). Чтобы поставить своё число, впишите его в «Свободно»; чтобы вернуть расчёт, очистите поле.</p>`;}
   else if(d.kind==='ctr'){const c=d.draft;
     body=`<h2>${d.id?'Изменить контрагента':'Новый контрагент'}</h2>
     <label>Контрагент<input data-f="name" value="${esc(c.name)}" autocomplete="off"></label>
@@ -517,7 +520,7 @@ function renderDrawer(){
 function calcDrawer(){
   const d=S.drawer;if(!d||d.kind==='import')return;const x=d.draft,set=(i,t,c)=>{const e=document.getElementById(i);if(e){e.textContent=t;if(c!==undefined)e.className='n '+c;}};
   if(d.kind==='stock'){let tc=0,tp=0,ts=0,tf=0;
-    x.w.forEach((w,i)=>{const c=num(w.c),p=num(w.p),s=num(w.s),f=s-(c-p);tc+=c;tp+=p;ts+=s;tf+=f;set('fr'+i,sgn(f),f<0?'neg':'');});
+    x.w.forEach((w,i)=>{const c=num(w.c),p=num(w.p),s=num(w.s),man=String(w.f==null?'':w.f).trim()!=='',f=man?num(w.f):s-(c-p);tc+=c;tp+=p;ts+=s;tf+=f;const e=document.getElementById('fr'+i);if(e){e.placeholder=sgn(s-(c-p));e.classList.toggle('neg',f<0);}});
     set('tc',fmt(tc));set('tp',fmt(tp));set('ts',fmt(ts));set('tf',sgn(tf),tf<0?'neg':'');}
   else if(d.kind==='ctr'){const s=num(x.start),p=num(x.paid),e=s-p;
     set('cend',fmt(e,0));set('cpct',s>0?fmt(p/s*100,0)+'%':'—');
@@ -534,7 +537,7 @@ async function save(){
       const name=x.name.trim();if(!name)return err('Укажите название препарата.');
       if(D.stock.some(p=>p.id!==d.id&&p.name.toLowerCase()===name.toLowerCase()))return err('Препарат с таким названием уже есть.');
       if(x.w.some(w=>num(w.c)<0||num(w.p)<0||num(w.s)<0))return err('Количества не могут быть отрицательными.');
-      const rec={name,plan:num(x.plan),w:x.w.map(w=>({c:num(w.c),s:num(w.s),p:num(w.p)}))};
+      const rec={name,plan:num(x.plan),w:x.w.map(w=>{const o={c:num(w.c),s:num(w.s),p:num(w.p)};if(String(w.f==null?'':w.f).trim()!=='')o.f=num(w.f);return o;})};
       d.busy=true;renderDrawer();
       const id=d.id||'i'+rnd();await put('stk/items',id,rec);
       const i=D.stock.findIndex(p=>p.id===id);if(i>=0)D.stock[i]={...rec,id};else{D.stock.push({...rec,id});S.wh='all';S.q=''}
@@ -686,7 +689,7 @@ async function applyImport(){
   try{
     if(d.target==='stock'){
       const ops=[];
-      df.chg.forEach(x=>ops.push(()=>put('stk/items',x.c.id,{name:x.c.name,plan:x.n.plan,w:x.n.w})));
+      df.chg.forEach(x=>{x.n.w.forEach((w,i)=>{const o=x.c.w[i];if(o&&hasF(o))w.f=o.f;});ops.push(()=>put('stk/items',x.c.id,{name:x.c.name,plan:x.n.plan,w:x.n.w}));});
       const added=df.add.map(n=>({id:'i'+rnd(),...n}));
       added.forEach(n=>ops.push(()=>put('stk/items',n.id,{name:n.name,plan:n.plan,w:n.w})));
       if(d.rm)df.miss.forEach(p=>ops.push(()=>del('stk/items',p.id)));
@@ -892,7 +895,7 @@ document.addEventListener('input',e=>{
   if(t.id==='q'){S.q=t.value;stockTable();return;}
   if(t.id==='dq'){S.dzQ=t.value;dzTable();return;}
   const f=t.dataset&&t.dataset.f;if(!f||!S.drawer)return;const x=S.drawer.draft;
-  const m=/^w(\d)([cps])$/.exec(f);
+  const m=/^w(\d)([cpsf])$/.exec(f);
   if(m)x.w[+m[1]][m[2]]=t.value;else x[f]=t.value;
   calcDrawer();
 });
