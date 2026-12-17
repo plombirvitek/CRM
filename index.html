@@ -2549,7 +2549,7 @@ function qPrHints(q,c){
     if(pi.chk)txt.push('⚠ цена в прайсе на проверке');
     if(pr&&cs&&sp&&pr<sp){col='var(--bad,#c62828)';txt.push('ниже стоп-цены');belowStop++}
     else if(pr&&lp&&pr<lp){col='var(--warn,#b26a00)';txt.push('ниже прайса');below++}
-    h.style.color=col;h.textContent=txt.join(' · ');h.hidden=!txt.length;const pe=r.querySelector('[data-k=price]');if(pe){pe.style.borderColor=col==='var(--muted)'?'':col;pe.style.background=col==='var(--muted)'?'':(col.includes('bad')?'#fdecec':'#fff6e5')}});
+    h.style.color=col;h.textContent=txt.join(' · ');h.hidden=!txt.length;const pe=r.querySelector('[data-k=price]');if(pe){pe.style.borderColor=col==='var(--muted)'?'':col;pe.style.background=col==='var(--muted)'?'':(col.includes('bad')?'#fdecec':'#fff6e5');pe.style.color=col==='var(--muted)'?'':(col.includes('bad')?'#b71c1c':'#8a4b00');pe.style.fontWeight=col==='var(--muted)'?'':'600'}});
   if(!box)return;const ask=QW&&QW.stopAsk,st=q.status;let h='';
   if(big){h=ask?`<div class="banner" style="display:block">${st==='approved'?'✅ Цены ниже прайса согласованы директором.':st==='rejected'?'❌ Директор не согласовал цены ниже прайса. Поправьте цены и отправьте снова: <button type="button" class="btn sm" data-act="q-stopask">Отправить ещё раз</button>':'⏳ Запрошено согласование стоп-цены — ждёт решения директора.'}</div>`
     :`<div class="banner" style="display:block">Контракт больше ${nfmt(prBig()/1e6)} млн ₸: цену можно опустить ниже прайса, до стоп-цены — после согласования с директором. Впишите нужные цены и нажмите кнопку.<div style="margin-top:6px"><button type="button" class="btn sm pri" data-act="q-stopask">Указать стоп-цену — на согласование директору</button></div></div>`}
