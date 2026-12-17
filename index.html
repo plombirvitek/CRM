@@ -1518,6 +1518,9 @@ function prFind(name){name=String(name||'').trim();if(!name)return null;const L=
 function prPrice(name,t,pct){const it=prFind(name);return it?prVal(it,t,prLvl(pct)):0}
 function prStopOf(it,l){const d=(S.price_stop||[]).find(x=>x.id===PR_Y);return it&&d&&d.stop&&prCanStop()?prAt(d.stop[it.k],l,'stop'):0}
 function prStop(name,pct){return prStopOf(prFind(name),prLvl(pct))}
+/* производство для списка препаратов: из прайса, иначе по пометке КНР в каталоге */
+function prodOrg(n){const it=prFind(n);if(it&&it.org)return it.org;const c=CATALOG.find(x=>x.name===n);return c&&/КНР/i.test((c.id||'')+' '+(c.akey||''))?'КНР':''}
+const prodOpt=n=>{const o=prodOrg(n);return `<option value="${esc(n)}"${o?` label="${esc(o)}"`:''}>`};
 const prUnit=it=>{const c=CATALOG.find(x=>x.id===it.k);return /г\/кг/.test((c&&c.active)||it.ai||'')||/вдг|в\.д\.г|с\.п\./i.test(it.ai||'')||+it.pack===0.5?'кг':'л'};
 function joinSent(...p){return p.map(x=>String(x||'').trim()).filter(Boolean).map(x=>/[.!?…]$/.test(x)?x:x+'.').join(' ')}
 const nf=x=>parseFloat(String(x==null?'':x).replace(',','.'))||0;
@@ -1541,7 +1544,7 @@ function initItems(){
     }
   };
   const draw=()=>{
-    box.innerHTML=`<div class="ithd"><span>Препарат</span><span>Кол-во</span><span>Ед.</span><span>Цена за ед., ₸</span><span>Сумма</span><span></span></div><datalist id="dl_prod">${Object.keys(um).sort((a,b)=>a.localeCompare(b,'ru')).map(n=>`<option value="${esc(n)}">`).join('')}</datalist>`+items.map((it,i)=>`<div class="itrow"><input class="it-n" data-i="${i}" list="dl_prod" placeholder="Препарат" value="${esc(it.name)}" autocomplete="off"><input class="it-q" data-i="${i}" type="number" step="any" min="0" inputmode="decimal" placeholder="Кол-во" value="${esc(it.qty)}"><select class="it-u" data-i="${i}">${PUNITS.map(u=>`<option${u===it.unit?' selected':''}>${u}</option>`).join('')}</select><input class="it-p" data-i="${i}" type="number" step="any" min="0" inputmode="decimal" placeholder="Цена" value="${esc(it.price||'')}"><span class="ls" data-i="${i}"></span><button type="button" class="x" data-i="${i}" aria-label="Убрать">×</button></div>`).join('')+`<button type="button" class="btn sm" id="it-add">+ Препарат</button><div class="itsum" id="itsum"></div>`;
+    box.innerHTML=`<div class="ithd"><span>Препарат</span><span>Кол-во</span><span>Ед.</span><span>Цена за ед., ₸</span><span>Сумма</span><span></span></div><datalist id="dl_prod">${Object.keys(um).sort((a,b)=>a.localeCompare(b,'ru')).map(prodOpt).join('')}</datalist>`+items.map((it,i)=>`<div class="itrow"><input class="it-n" data-i="${i}" list="dl_prod" placeholder="Препарат" value="${esc(it.name)}" autocomplete="off"><input class="it-q" data-i="${i}" type="number" step="any" min="0" inputmode="decimal" placeholder="Кол-во" value="${esc(it.qty)}"><select class="it-u" data-i="${i}">${PUNITS.map(u=>`<option${u===it.unit?' selected':''}>${u}</option>`).join('')}</select><input class="it-p" data-i="${i}" type="number" step="any" min="0" inputmode="decimal" placeholder="Цена" value="${esc(it.price||'')}"><span class="ls" data-i="${i}"></span><button type="button" class="x" data-i="${i}" aria-label="Убрать">×</button></div>`).join('')+`<button type="button" class="btn sm" id="it-add">+ Препарат</button><div class="itsum" id="itsum"></div>`;
     sync(false);
   };
   box.addEventListener('input',e=>{
@@ -2445,7 +2448,7 @@ function qEdit(id,pre){
    <label class="fld"><span>Статус</span><select id="q_status">${QST.map(s=>`<option value="${s[0]}">${s[1]}</option>`).join('')}</select></label>
    <label class="fld wide" style="position:relative"><span>Контрагент (покупатель)</span><input id="q_client" autocomplete="off"><div id="q-cl" class="qa-list" hidden style="position:absolute;z-index:5;left:0;right:0;top:100%;max-height:240px;overflow:auto;background:var(--surface);border:1px solid var(--line);border-radius:6px;box-shadow:0 4px 14px rgba(0,0,0,.18)"></div></label>
   </div>
-  <datalist id="dl_dept">${depts.map(n=>`<option value="${esc(n)}">`).join('')}</datalist><datalist id="dl_prod">${names.map(n=>`<option value="${esc(n)}">`).join('')}</datalist>
+  <datalist id="dl_dept">${depts.map(n=>`<option value="${esc(n)}">`).join('')}</datalist><datalist id="dl_prod">${names.map(prodOpt).join('')}</datalist>
   <div class="spread" style="margin:12px 0 4px;gap:8px;flex-wrap:wrap"><b>Препараты</b>${prItems().length?`<span class="row" style="gap:6px;align-items:center"><span class="muted" style="font-size:12px">Цены прайса ${PR_Y} для</span><select id="q_ptype" aria-label="Тип цены"><option value="farm">хозяйства (рекомендуемая)</option><option value="dealer">дилера (дилерская)</option></select><button type="button" class="btn sm" data-act="q-prfill" title="Проставить во все строки цену из прайса с учётом типа клиента и % предоплаты">Подставить цены прайса</button></span>`:''}</div>
   <div class="muted" style="font-size:12px;margin-bottom:4px">Название · количество · ед. · дата поставки · отпускная цена с НДС · сумма</div>
   <div id="q-rows"></div><div class="row" style="gap:6px"><button type="button" class="btn sm" data-act="q-addrow">+ Препарат из каталога</button><button type="button" class="btn sm" data-act="q-addrow" data-arg="ext" title="Препарат, которого нет в каталоге и прайсе: название, единицу и цену впишите вручную">+ Не из каталога</button></div>
@@ -2468,13 +2471,13 @@ function qEdit(id,pre){
    <label class="fld wide"><span>Доставка</span><input id="q_delivery" placeholder="самовывоз / доставка ТК"></label>
    ${[1,2,3,4].map(n=>`<label class="fld wide"><span>Пункт ${n}</span><textarea id="q_c${n}" rows="2"></textarea></label>`).join('')}</div></details>
   <div class="actions"><span>${QW.id?'<button type="button" class="btn danger" data-act="q-del">Удалить</button>':''}</span>
-   <span class="row" style="flex-wrap:wrap;justify-content:flex-end"><button type="button" class="btn" data-act="q-prev" data-arg="app">Заявка · PDF</button><button type="button" class="btn" data-act="q-prev" data-arg="kp" id="q-kpbtn">КП · PDF</button><button type="button" class="btn" data-act="q-dog" title="Договор поставки и приложение в Word по данным заявки">Договор · Word</button><button type="button" class="btn" data-act="q-back">К списку</button><button type="button" class="btn pri" data-act="q-save">Сохранить</button></span></div>
+   <span class="row" style="flex-wrap:wrap;justify-content:flex-end"><button type="button" class="btn" data-act="q-prev" data-arg="app">Заявка · PDF</button><button type="button" class="btn" data-act="q-prev" data-arg="kp" id="q-kpbtn">КП · PDF</button><button type="button" class="btn" data-act="q-dog" title="Договор поставки и приложение в Word по данным заявки">Договор · Word</button><button type="button" class="btn" data-act="q-back">К списку</button><button type="button" class="btn" data-act="q-save" title="Сохранить как черновик">Сохранить</button><button type="button" class="btn pri" data-act="q-send">Отправить на согласование</button></span></div>
   <div class="muted" id="q-msg" style="font-size:12px;margin-top:6px"></div></div>`;
   m.hidden=false;
   const set=(k,v)=>{const e=$('#q_'+k);if(e)e.value=v==null?'':v};
   ['dept','manager','date','status','client','buyer','payMode','prepayDate','finalDate','requisites','note','kpDate','delivery','c1','c2','c3','c4','ship','shipAddr','ptype'].forEach(k=>set(k,QW[k]));if($('#q_ptype')&&!$('#q_ptype').value)$('#q_ptype').value='farm';
   set('payv',QW.payMode==='sum'?QW.first:QW.pct);if(!$('#q_ship').value)$('#q_ship').value='pickup';$('#q_numv').textContent=QW.num||'';
-  if(!qCanApprove()){const so=$('#q_status');if(so)[...so.options].forEach(o=>{if((o.value==='approved'||o.value==='rejected')&&o.value!==QW.status)o.disabled=true})}
+  if(!qCanApprove()){const so=$('#q_status');if(so)so.disabled=true}
   if(QW.status==='rejected'&&QW.rejectNote){const mm=$('#q-msg');if(mm)mm.textContent='Отклонена: '+QW.rejectNote}
   qRows();qUpd();
   QCL=clientList();
@@ -2545,7 +2548,7 @@ function qPrHints(q,c){
   document.querySelectorAll('#q-rows .qrow').forEach((r,n)=>{const it=q.items[n],h=r.querySelector('.qhint');if(!h)return;const pi=it&&prFind(it.name);
     if(!pi){h.hidden=true;return}
     const lp=prVal(pi,t,lv),sp=prStopOf(pi,lv),pr=nf(it.price);let txt=[],col='var(--muted)';
-    if(lp)txt.push('прайс '+nfmt(lp)+' ₸ ('+PR_LV[lv]+'% предопл.)');if(cs&&sp)txt.push('стоп '+nfmt(sp));
+    if(pi.org)txt.push(pi.org);if(lp)txt.push('прайс '+nfmt(lp)+' ₸ ('+PR_LV[lv]+'% предопл.)');if(cs&&sp)txt.push('стоп '+nfmt(sp));
     if(pi.chk)txt.push('⚠ цена в прайсе на проверке');
     if(pr&&cs&&sp&&pr<sp){col='var(--bad,#c62828)';txt.push('ниже стоп-цены');belowStop++}
     else if(pr&&lp&&pr<lp){col='var(--warn,#b26a00)';txt.push('ниже прайса');below++}
@@ -2715,7 +2718,6 @@ async function qPdf(kind){
     try{blob=await h().set({margin:0,image:{type:'jpeg',quality:.96},html2canvas:{scale:2,useCORS:true,backgroundColor:'#fff'},jsPDF:{unit:'pt',format:'a4',orientation:'portrait'},pagebreak:{mode:['css','legacy']}}).from(host.firstElementChild).outputPdf('blob')}finally{host.remove()}
     await dl.save({filename:nm,data:blob});
     msg.textContent='Файл «'+nm+'» сохранён.';
-    if(kind==='app'&&QW&&QW.status==='draft'){const e=$('#q_status');if(e){e.value='sent';qUpd()}await qSave(true)}
   }catch(e){msg.textContent=(e&&e.code==='declined')?'Сохранение отменено.':'Не удалось сформировать PDF: '+((e&&(e.message||e.code))||'ошибка')}
   if(btn)btn.disabled=false;
 }
@@ -2726,7 +2728,8 @@ async function qAct(a,id,arg){
   else if(a==='q-back'){QW=null;qList()}
   else if(a==='q-addrow'){qRead();const last=QW.items[QW.items.length-1];const blank=last&&!last.name&&!last.qty&&!last.price;const it={name:'',qty:'',unit:'л',price:'',date:(last||{}).date||''};if(arg==='ext')it.ext=1;if(blank)QW.items[QW.items.length-1]=it;else QW.items.push(it);qRows();qUpd();const ins=document.querySelectorAll('#q-rows [data-k=name]');if(ins.length)ins[ins.length-1].focus()}
   else if(a==='q-delrow'){qRead();QW.items.splice(+arg,1);if(!QW.items.length)QW.items.push({name:'',qty:'',unit:'л',price:'',date:''});qRows();qUpd()}
-  else if(a==='q-save'){if(await qSave()){}}
+  else if(a==='q-save'){const e=$('#q_status');if(e&&!qCanApprove())e.value='draft';if(await qSave()){qUpd();const m=$('#q-msg');if(m&&!qCanApprove())m.textContent='Сохранено как черновик.'}}
+  else if(a==='q-send'){const e=$('#q_status');if(e)e.value='sent';if(await qSave(true)){qUpd();$('#q-msg').textContent='Отправлено на согласование.';toast('Заявка отправлена на согласование')}}
   else if(a==='q-prmenu'){const b=document.querySelector(`#q-rows [data-act="q-prmenu"][data-arg="${arg}"]`);if(b)qPrMenu(+arg,b)}
   else if(a==='q-prpick'){const r=document.querySelectorAll('#q-rows .qrow')[+arg],pe=r&&r.querySelector('[data-k=price]');document.querySelectorAll('.qpm').forEach(x=>x.remove());if(pe){if(id)pe.value=id;else{pe.select();pe.focus()}qUpd()}}
   else if(a==='q-prfill'){const q=qRead(),t=q.ptype||'farm',pct=qPct();let n=0;document.querySelectorAll('#q-rows .qrow').forEach((r,i)=>{const v=prPrice(q.items[i]&&q.items[i].name,t,pct);if(v){r.querySelector('[data-k=price]').value=v;n++}});qUpd();toast(n?'Цены прайса подставлены: '+n:'В строках нет препаратов из прайса')}
@@ -3376,17 +3379,20 @@ document.addEventListener('input',e=>{const t=e.target;if(!t||!t.classList||!t.c
   pan.querySelectorAll('details.am').forEach(d=>{if(q){d.open=[...d.querySelectorAll('li')].some(li=>!li.hidden)}});
 });
 /* ---- прайс сезона: таблица с выбором % предоплаты; владелец правит цены по клику ---- */
-let prf={t:'rec',q:''};
+let prf={t:'rec',q:'',s:'',d:1};
 function vPrice(){
   const L=prItems(),cs=prCanStop();if(prf.t==='stop'&&!cs)prf.t='rec';const t=prf.t;setTimeout(prFilt,0);
   if(!L.length)return '<div class="empty">Прайс '+PR_Y+' ещё не загружен.</div>';
   const m=(prDoc()||{}).mk,mk=Array.isArray(m)?m:((m&&m[t])||[1.07,1.04,1.05]),pc=x=>nfmt(Math.round((x-1)*1000)/10);
   const val=(it,l)=>t==='stop'?prStopOf(it,l):(+it[t]?prAt(it[t],l,t):0);
   const td=(v,b)=>`<td class="r num">${v?(b?'<b>'+fmt(v)+'</b>':fmt(v)):'<span class="muted">—</span>'}</td>`;
+  const sv=it=>prf.s==='name'?prName(it).toLowerCase():prf.s==='org'?(it.org||'я'):(val(it,+prf.s)||0);
+  const Ls=prf.s?L.slice().sort((a,b)=>{const x=sv(a),y=sv(b);return (typeof x==='string'?x.localeCompare(y,'ru'):x-y)*prf.d}):L;
+  const th=(k,l,r)=>`<th${r?' class="r"':''} data-act="pr-sort" data-arg="${k}" style="cursor:pointer;user-select:none" title="Сортировать">${l}${prf.s===k?(prf.d>0?' ▲':' ▼'):''}</th>`;
   const T=[['rec','Рекомендуемая'],['dealer','Дилерская']].concat(cs?[['stop','Стоп-цена 🔒']]:[]);
   return `<div class="row" style="margin:10px 0;gap:8px;align-items:center;flex-wrap:wrap"><span class="row" role="group" aria-label="Тип цены" style="gap:4px">${T.map(([k,l])=>`<button class="btn sm${k===t?' pri':''}" data-act="pr-t" data-arg="${k}">${l}</button>`).join('')}</span><input id="prf-q" type="search" placeholder="Препарат или д.в." value="${esc(prf.q)}" style="flex:1 1 200px;min-width:0"></div>
   <div class="muted" style="font-size:12px;margin-bottom:8px">Цены ₸ за л/кг с НДС 16%, колонки — % предоплаты. Наценка: 50% = +${pc(mk[0])}%, 30% = ещё +${pc(mk[1])}%, 0% = ещё +${pc(mk[2])}%.${t==='stop'?` Стоп-цена — только для контрактов больше ${nfmt(prBig()/1e6)} млн ₸ после согласования с директором.`:''}${isOwner?' Нажмите на строку, чтобы поправить цену.':''}</div>
-  <div class="tbl"><table><thead><tr><th>Препарат</th><th>Пр-во</th><th class="r">100%</th><th class="r">50%</th><th class="r">30%</th><th class="r">0% (отсрочка)</th></tr></thead><tbody>${L.map(it=>`<tr data-prs="${esc((prName(it)+' '+(it.ai||'')).toLowerCase().replace(/ё/g,'е'))}"${isOwner?` class="click" data-act="pr-edit" data-id="${esc(it.k)}"`:''}><td><b>${esc(prName(it))}</b>${it.chk?` <span class="chip warn" title="${esc(it.chk)}">⚠ проверить</span>`:''}<div class="muted" style="font-size:11.5px">${esc(it.ai||'')}</div></td><td>${esc(it.org||'')}</td>${[0,1,2,3].map(l=>td(val(it,l),!l)).join('')}</tr>`).join('')}</tbody></table></div>`;
+  <div class="tbl"><table><thead><tr>${th('name','Препарат')}${th('org','Пр-во')}${th('0','100%',1)}${th('1','50%',1)}${th('2','30%',1)}${th('3','0% (отсрочка)',1)}</tr></thead><tbody>${Ls.map(it=>`<tr data-prs="${esc((prName(it)+' '+(it.ai||'')).toLowerCase().replace(/ё/g,'е'))}"${isOwner?` class="click" data-act="pr-edit" data-id="${esc(it.k)}"`:''}><td><b>${esc(prName(it))}</b>${it.chk?` <span class="chip warn" title="${esc(it.chk)}">⚠ проверить</span>`:''}<div class="muted" style="font-size:11.5px">${esc(it.ai||'')}</div></td><td>${esc(it.org||'')}</td>${[0,1,2,3].map(l=>td(val(it,l),!l)).join('')}</tr>`).join('')}</tbody></table></div>`;
 }
 function prFilt(){const q=prf.q.toLowerCase().replace(/ё/g,'е').trim();document.querySelectorAll('[data-prs]').forEach(r=>r.hidden=!!q&&!r.dataset.prs.includes(q))}
 function prEdit(k){
@@ -4024,6 +4030,7 @@ document.addEventListener('click',async e=>{
   else if(a==='migrate'||a==='migrate-del')runMigrate(a==='migrate-del');
   else if(a==='prod-sub'){cf.sub=arg;render()}
   else if(a==='pr-t'){prf.t=arg;render()}
+  else if(a==='pr-sort'){if(prf.s===arg)prf.d=-prf.d;else{prf.s=arg;prf.d=arg==='name'||arg==='org'?1:-1}render()}
   else if(a==='pr-edit'){prEdit(id)}
   else if(a==='pr-save'){prSave(id)}
   else if(a==='acc-m'){accM=arg;render()}
