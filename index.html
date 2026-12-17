@@ -1512,7 +1512,10 @@ function prAt(base,l,t){const m=(prDoc()||{}).mk,mk=Array.isArray(m)?m:((m&&m[t|
 const prBase=(it,t)=>t==='dealer'?(+it.dealer||+it.rec||0):(+it.rec||+it.dealer||0);
 const prTk=(it,t)=>t==='dealer'?(+it.dealer?'dealer':'rec'):(+it.rec?'rec':'dealer');
 const prVal=(it,t,l)=>prAt(prBase(it,t),l,prTk(it,t));
-function prName(it){const c=CATALOG.find(x=>x.id===it.k);return c&&c.name?c.name:(it.name+(it.org?' ('+it.org+')':''))}
+/* единый вид: «Название, форма (РФ|КНР)»; it.nm — имя с формой для позиций вне каталога */
+function prName(it){const c=CATALOG.find(x=>x.id===it.k);const b=it.nm||(c&&c.name)||it.name||'';return b+(it.org?' ('+it.org+')':'')}
+/* список для выбора: позиции прайса заменяют свои названия из каталога (без пометки производства) */
+function prDl(names){const L=prItems();if(!L.length)return names;const cov=new Set();L.forEach(i=>[i.k].concat(i.keys||[]).forEach(k=>{const c=CATALOG.find(x=>x.id===k);if(c&&c.name)cov.add(c.name)}));const own=new Set(L.map(prName));return names.filter(n=>own.has(n)||!cov.has(n))}
 function prFind(name){name=String(name||'').trim();if(!name)return null;const L=prItems();let it=L.find(i=>prName(i)===name);if(it)return it;
   const c=CATALOG.find(x=>x.name===name||(x.aliases||[]).includes(name));return c?(L.find(i=>i.k===c.id||(i.keys||[]).includes(c.id))||null):null}
 function prPrice(name,t,pct){const it=prFind(name);return it?prVal(it,t,prLvl(pct)):0}
@@ -1520,7 +1523,7 @@ function prStopOf(it,l){const d=(S.price_stop||[]).find(x=>x.id===PR_Y);return i
 function prStop(name,pct){return prStopOf(prFind(name),prLvl(pct))}
 /* производство для списка препаратов: из прайса, иначе по пометке КНР в каталоге */
 function prodOrg(n){const it=prFind(n);if(it&&it.org)return it.org;const c=CATALOG.find(x=>x.name===n);return c&&/КНР/i.test((c.id||'')+' '+(c.akey||''))?'КНР':''}
-const prodOpt=n=>{const o=prodOrg(n);return `<option value="${esc(n)}"${o?` label="${esc(o)}"`:''}>`};
+const prodOpt=n=>{const o=/\((РФ|КНР)\)$/.test(n)?'':prodOrg(n);return `<option value="${esc(n)}"${o?` label="${esc(o)}"`:''}>`};
 const prUnit=it=>{const c=CATALOG.find(x=>x.id===it.k);return /г\/кг/.test((c&&c.active)||it.ai||'')||/вдг|в\.д\.г|с\.п\./i.test(it.ai||'')||+it.pack===0.5?'кг':'л'};
 function joinSent(...p){return p.map(x=>String(x||'').trim()).filter(Boolean).map(x=>/[.!?…]$/.test(x)?x:x+'.').join(' ')}
 const nf=x=>parseFloat(String(x==null?'':x).replace(',','.'))||0;
@@ -1544,7 +1547,7 @@ function initItems(){
     }
   };
   const draw=()=>{
-    box.innerHTML=`<div class="ithd"><span>Препарат</span><span>Кол-во</span><span>Ед.</span><span>Цена за ед., ₸</span><span>Сумма</span><span></span></div><datalist id="dl_prod">${Object.keys(um).sort((a,b)=>a.localeCompare(b,'ru')).map(prodOpt).join('')}</datalist>`+items.map((it,i)=>`<div class="itrow"><input class="it-n" data-i="${i}" list="dl_prod" placeholder="Препарат" value="${esc(it.name)}" autocomplete="off"><input class="it-q" data-i="${i}" type="number" step="any" min="0" inputmode="decimal" placeholder="Кол-во" value="${esc(it.qty)}"><select class="it-u" data-i="${i}">${PUNITS.map(u=>`<option${u===it.unit?' selected':''}>${u}</option>`).join('')}</select><input class="it-p" data-i="${i}" type="number" step="any" min="0" inputmode="decimal" placeholder="Цена" value="${esc(it.price||'')}"><span class="ls" data-i="${i}"></span><button type="button" class="x" data-i="${i}" aria-label="Убрать">×</button></div>`).join('')+`<button type="button" class="btn sm" id="it-add">+ Препарат</button><div class="itsum" id="itsum"></div>`;
+    box.innerHTML=`<div class="ithd"><span>Препарат</span><span>Кол-во</span><span>Ед.</span><span>Цена за ед., ₸</span><span>Сумма</span><span></span></div><datalist id="dl_prod">${prDl(Object.keys(um)).sort((a,b)=>a.localeCompare(b,'ru')).map(prodOpt).join('')}</datalist>`+items.map((it,i)=>`<div class="itrow"><input class="it-n" data-i="${i}" list="dl_prod" placeholder="Препарат" value="${esc(it.name)}" autocomplete="off"><input class="it-q" data-i="${i}" type="number" step="any" min="0" inputmode="decimal" placeholder="Кол-во" value="${esc(it.qty)}"><select class="it-u" data-i="${i}">${PUNITS.map(u=>`<option${u===it.unit?' selected':''}>${u}</option>`).join('')}</select><input class="it-p" data-i="${i}" type="number" step="any" min="0" inputmode="decimal" placeholder="Цена" value="${esc(it.price||'')}"><span class="ls" data-i="${i}"></span><button type="button" class="x" data-i="${i}" aria-label="Убрать">×</button></div>`).join('')+`<button type="button" class="btn sm" id="it-add">+ Препарат</button><div class="itsum" id="itsum"></div>`;
     sync(false);
   };
   box.addEventListener('input',e=>{
@@ -2432,7 +2435,7 @@ function qEdit(id,pre){
   if(ex)QW.id=ex.id;
   if(!ex&&pre&&pre.items&&pre.items.length)QW.items=pre.items.map(x=>({name:x.name||'',qty:x.qty==null?'':String(x.qty),unit:x.unit||'л',price:x.price==null?'':String(x.price),date:''}));
   loadFarmIdx&&loadFarmIdx();
-  const names=[...new Set(CATALOG.map(c=>c.name).concat(S.products.map(p=>p.name),prItems().map(prName)).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ru'));
+  const names=[...new Set(CATALOG.map(c=>c.name).concat(S.products.map(p=>p.name),prItems().map(prName)).filter(Boolean))];names.splice(0,names.length,...prDl(names));names.sort((a,b)=>a.localeCompare(b,'ru'));
   const f=(k,l,t,extra)=>`<label class="fld"><span>${l}</span><input id="q_${k}" type="${t||'text'}" ${extra||''}></label>`;
   const mo=managers().slice();if(QW.manager&&!mo.includes(QW.manager))mo.unshift(QW.manager);if(!QW.manager)QW.manager=mo[0]||'';
   const lastDept=m=>(S.quotes.filter(x=>x.manager===m&&x.dept).sort((a,b)=>(b.createdAt||0)-(a.createdAt||0))[0]||{}).dept||'';
