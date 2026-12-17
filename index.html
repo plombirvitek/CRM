@@ -579,8 +579,8 @@ const TYPES=['Выезд','Звонок','WhatsApp','Встреча в офис�
 /* «Звонок от клиента» — дополнительный вид только для Жигаря Василия; руководство видит его в фильтре журнала */
 const IN_CALL='Звонок от клиента';
 /* роли и доступы: по умолчанию — как настроено раньше; владелец меняет их в «Данные → Роли и доступы» (settings/org.roles) */
-const ROLE_DEF={lite:['u_usmanov'],agro:['u_bayalin'],acct:['u_sirotina'],inCall:['u_N1mRRDMzV2FoeLW9ulv_1g'],qApprove:['u_myakisheva','u_hgT9ICEs5lsbeakc9Uzojg'],qNag:['u_myakisheva'],map:['u_hgT9ICEs5lsbeakc9Uzojg'],scheme:['u_hgT9ICEs5lsbeakc9Uzojg'],gps:['u_hgT9ICEs5lsbeakc9Uzojg','u_myakisheva']};
-const ROLE_L=[['lite','Только журнал, охват и каталог (без сводки, KPI, сделок, агронома и плана продаж)'],['agro','Агроном (свой журнал выездов + каталог)'],['acct','Бухгалтер (сделки, остатки)'],['inCall','«Звонок от клиента» в журнале'],['qApprove','Согласует заявки на КП'],['qNag','Уведомление о КП до согласования'],['map','Карта хозяйств (бета)'],['scheme','Подбор схемы защиты (бета)'],['gps','Видит GPS-выезды']];
+const ROLE_DEF={lite:['u_usmanov'],agro:['u_bayalin'],acct:['u_sirotina'],inCall:['u_N1mRRDMzV2FoeLW9ulv_1g'],qApprove:['u_myakisheva','u_hgT9ICEs5lsbeakc9Uzojg'],qNag:['u_myakisheva'],map:['u_hgT9ICEs5lsbeakc9Uzojg'],scheme:['u_hgT9ICEs5lsbeakc9Uzojg'],gps:['u_hgT9ICEs5lsbeakc9Uzojg','u_myakisheva'],stop:['u_DwxWJgsbFM85c9jjFs1SdQ','u_wN8aim6j7HDRRNVqEUd3PQ','u_39IVrASp4NjfURShmDb1eQ']};
+const ROLE_L=[['lite','Только журнал, охват и каталог (без сводки, KPI, сделок, агронома и плана продаж)'],['agro','Агроном (свой журнал выездов + каталог)'],['acct','Бухгалтер (сделки, остатки)'],['inCall','«Звонок от клиента» в журнале'],['qApprove','Согласует заявки на КП'],['qNag','Уведомление о КП до согласования'],['map','Карта хозяйств (бета)'],['scheme','Подбор схемы защиты (бета)'],['gps','Видит GPS-выезды'],['stop','Видит стоп-цены прайса (администраторы видят всегда)']];
 const ROLE=k=>{const r=(typeof ORG==='function'&&ORG().roles)||null;return r&&Array.isArray(r[k])?r[k]:ROLE_DEF[k]};
 let PNAMES={};
 const typesFor=cur=>{const t=TYPES.slice();if(ROLE('inCall').includes(myUid))t.splice(2,0,IN_CALL);if(cur&&!t.includes(cur))t.splice(2,0,cur);return t};
@@ -593,10 +593,10 @@ const SRANK={none:0,contact:1,refused:2,client:3};
 /* этап по выполненной записи: заполнена оплата/договор → клиент; «отказ» в тексте → отказ; иначе был контакт */
 const actStage=a=>(a&&a.pay&&String(a.pay).trim())?'client':(/(?<!не\s)отказ/i.test([a&&a.result,a&&a.plan].join(' '))?'refused':'contact');
 const PCATS=['Гербицид','Фунгицид','Инсектицид','Протравитель','Десикант','Регулятор роста','Адъювант'];
-const SHARED=['products','settings','catalog'];            // читают все, пишет владелец
+const SHARED=['products','settings','catalog','price','price_stop'];            // читают все, пишет владелец
 const PERS=['activities','agro','deals','tasks','plans','districts','quotes']; // личные: mgr/<uid>/<коллекция>
 const COLS=SHARED.concat(PERS);
-const S={activities:[],agro:[],deals:[],tasks:[],quotes:[],products:[],districts:[],plans:[],settings:[],catalog:[]};
+const S={activities:[],agro:[],deals:[],tasks:[],quotes:[],products:[],districts:[],plans:[],settings:[],catalog:[],price:[],price_stop:[]};
 const store={},subs={},dSl={};
 let canUsers=false,viewAs='',myUid='',isOwner=false,REG=[],myReg=null,regReady=false,names={};
 let FARMS=[],farmsFor=null,farmsUnsub=null,farmErr='';
@@ -1495,9 +1495,30 @@ function prodUnits(){
   const m={};
   CATALOG.forEach(c=>{m[c.name]=/г\/кг/.test(c.active||'')?'кг':'л'});
   S.products.forEach(p=>{if(p.name&&!m[p.name])m[p.name]=/кг|мешок/i.test((p.pack||'')+' '+(p.unit||''))?'кг':'л'});
+  prItems().forEach(it=>{const n=prName(it);if(!m[n])m[n]=prUnit(it)});
   return m;
 }
-function prodPrices(){const m={};S.products.forEach(p=>{if(p.name&&+p.price)m[p.name]=+p.price});return m}
+function prodPrices(){const m={};S.products.forEach(p=>{if(p.name&&+p.price)m[p.name]=+p.price});prItems().forEach(it=>{const v=prVal(it,'farm',0);if(!v)return;m[prName(it)]=v;(it.keys||[]).forEach(k=>{const c=CATALOG.find(x=>x.id===k);if(c&&c.name)m[c.name]=v})});return m}
+/* ---- прайс сезона: docs price/<год> (читают все) и price_stop/<год> (стоп-цены: база отдаёт только администраторам и роли «stop») ----
+   Хранятся цены при 100% предоплате; 50% = ×mk[0], 30% = ещё ×mk[1], 0% = ещё ×mk[2] (как в ком. политике). */
+const PR_Y='2027',PR_LV=[100,50,30,0];
+const prDoc=()=>(S.price||[]).find(x=>x.id===PR_Y)||null;
+const prItems=()=>{const d=prDoc();return d&&Array.isArray(d.items)?d.items:[]};
+const prBig=()=>+((prDoc()||{}).big)||65e6;
+const prCanStop=()=>isOwner||ROLE('stop').includes(myUid);
+const prLvl=pct=>{pct=nf(pct);return pct>=100?0:pct>=50?1:pct>=30?2:3};
+/* наценки за предоплату свои у каждого типа цены: mk = {stop:[..],dealer:[..],rec:[..]} (старый формат — один массив на всех) */
+function prAt(base,l,t){const m=(prDoc()||{}).mk,mk=Array.isArray(m)?m:((m&&m[t||'rec'])||[1.07,1.04,1.05]);let v=+base||0;if(!v)return 0;for(let i=0;i<l;i++)v*=mk[i];return Math.round(v)}
+const prBase=(it,t)=>t==='dealer'?(+it.dealer||+it.rec||0):(+it.rec||+it.dealer||0);
+const prTk=(it,t)=>t==='dealer'?(+it.dealer?'dealer':'rec'):(+it.rec?'rec':'dealer');
+const prVal=(it,t,l)=>prAt(prBase(it,t),l,prTk(it,t));
+function prName(it){const c=CATALOG.find(x=>x.id===it.k);return c&&c.name?c.name:(it.name+(it.org?' ('+it.org+')':''))}
+function prFind(name){name=String(name||'').trim();if(!name)return null;const L=prItems();let it=L.find(i=>prName(i)===name);if(it)return it;
+  const c=CATALOG.find(x=>x.name===name||(x.aliases||[]).includes(name));return c?(L.find(i=>i.k===c.id||(i.keys||[]).includes(c.id))||null):null}
+function prPrice(name,t,pct){const it=prFind(name);return it?prVal(it,t,prLvl(pct)):0}
+function prStopOf(it,l){const d=(S.price_stop||[]).find(x=>x.id===PR_Y);return it&&d&&d.stop&&prCanStop()?prAt(d.stop[it.k],l,'stop'):0}
+function prStop(name,pct){return prStopOf(prFind(name),prLvl(pct))}
+const prUnit=it=>{const c=CATALOG.find(x=>x.id===it.k);return /г\/кг/.test((c&&c.active)||it.ai||'')||/вдг|в\.д\.г|с\.п\./i.test(it.ai||'')||+it.pack===0.5?'кг':'л'};
 function joinSent(...p){return p.map(x=>String(x||'').trim()).filter(Boolean).map(x=>/[.!?…]$/.test(x)?x:x+'.').join(' ')}
 const nf=x=>parseFloat(String(x==null?'':x).replace(',','.'))||0;
 function itemsText(items){return (items||[]).filter(i=>i.name).map(i=>i.name+(i.qty?' — '+i.qty+' '+(i.unit||''):'')).join('; ')}
@@ -2340,10 +2361,11 @@ function qDocKp(q){
 const qCanApprove=()=>ROLE('qApprove').includes(myUid);
 function qPending(){return S.quotes.filter(q=>q.status==='sent').sort((a,b)=>(a.sentAt||a.updatedAt||0)-(b.sentAt||b.updatedAt||0))}
 function qSeen(){try{return JSON.parse(localStorage.getItem('crm_qseen')||'{}')}catch(e){return {}}}
-function qBanner(){
+function qBanner(){return qLowBanner()+qBanner0()}
+function qBanner0(){
   if(ROLE('qNag').includes(myUid)){const L=qPending();if(!L.length)return '';
     return `<div class="banner" style="display:block;border-color:var(--warn,#e08a00)"><b>🔔 Ждут вашего согласования: ${L.length} ${L.length===1?'заявка':L.length<5?'заявки':'заявок'} на КП</b>
-    <div style="margin-top:8px;display:grid;gap:6px">${L.map(q=>`<div class="row" style="gap:8px;align-items:center;flex-wrap:wrap"><span style="min-width:0;flex:1 1 260px">№ ${esc(q.num||'')} · <b>${esc(q.client||'')}</b> · ${esc(q.manager||'')} · ${nfmt(q.total||0)} ₸${q.date?' · '+esc(dmy(q.date)):''}</span>
+    <div style="margin-top:8px;display:grid;gap:6px">${L.map(q=>`<div class="row" style="gap:8px;align-items:center;flex-wrap:wrap"><span style="min-width:0;flex:1 1 260px">${q.stopAsk?'<span class="chip bad">стоп-цена</span> ':''}${isOwner?qLowChip(q):''}№ ${esc(q.num||'')} · <b>${esc(q.client||'')}</b> · ${esc(q.manager||'')} · ${nfmt(q.total||0)} ₸${q.date?' · '+esc(dmy(q.date)):''}</span>
       <button class="btn sm" data-act="qa-open" data-id="${q.id}">Открыть</button><button class="btn sm pri" data-act="qa-ok" data-id="${q.id}">✓ Согласовать</button><button class="btn sm" data-act="qa-no" data-id="${q.id}">✕ Отклонить</button></div>`).join('')}</div></div>`}
   /* автору — что решили по его заявкам (пока не закроет) */
   const seen=qSeen(),mine=S.quotes.filter(q=>q._u===myUid&&(q.status==='approved'||q.status==='rejected')&&q.decidedAt&&!seen[q.id+'|'+q.decidedAt]);
@@ -2407,7 +2429,7 @@ function qEdit(id,pre){
   if(ex)QW.id=ex.id;
   if(!ex&&pre&&pre.items&&pre.items.length)QW.items=pre.items.map(x=>({name:x.name||'',qty:x.qty==null?'':String(x.qty),unit:x.unit||'л',price:x.price==null?'':String(x.price),date:''}));
   loadFarmIdx&&loadFarmIdx();
-  const names=[...new Set(CATALOG.map(c=>c.name).concat(S.products.map(p=>p.name)).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ru'));
+  const names=[...new Set(CATALOG.map(c=>c.name).concat(S.products.map(p=>p.name),prItems().map(prName)).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ru'));
   const f=(k,l,t,extra)=>`<label class="fld"><span>${l}</span><input id="q_${k}" type="${t||'text'}" ${extra||''}></label>`;
   const mo=managers().slice();if(QW.manager&&!mo.includes(QW.manager))mo.unshift(QW.manager);if(!QW.manager)QW.manager=mo[0]||'';
   const lastDept=m=>(S.quotes.filter(x=>x.manager===m&&x.dept).sort((a,b)=>(b.createdAt||0)-(a.createdAt||0))[0]||{}).dept||'';
@@ -2424,10 +2446,11 @@ function qEdit(id,pre){
    <label class="fld wide" style="position:relative"><span>Контрагент (покупатель)</span><input id="q_client" autocomplete="off"><div id="q-cl" class="qa-list" hidden style="position:absolute;z-index:5;left:0;right:0;top:100%;max-height:240px;overflow:auto;background:var(--surface);border:1px solid var(--line);border-radius:6px;box-shadow:0 4px 14px rgba(0,0,0,.18)"></div></label>
   </div>
   <datalist id="dl_dept">${depts.map(n=>`<option value="${esc(n)}">`).join('')}</datalist><datalist id="dl_prod">${names.map(n=>`<option value="${esc(n)}">`).join('')}</datalist>
-  <div style="margin:12px 0 4px;font-weight:600">Препараты</div>
+  <div class="spread" style="margin:12px 0 4px;gap:8px;flex-wrap:wrap"><b>Препараты</b>${prItems().length?`<span class="row" style="gap:6px;align-items:center"><span class="muted" style="font-size:12px">Цены прайса ${PR_Y} для</span><select id="q_ptype" aria-label="Тип цены"><option value="farm">хозяйства (рекомендуемая)</option><option value="dealer">дилера (дилерская)</option></select><button type="button" class="btn sm" data-act="q-prfill" title="Проставить во все строки цену из прайса с учётом типа клиента и % предоплаты">Подставить цены прайса</button></span>`:''}</div>
   <div class="muted" style="font-size:12px;margin-bottom:4px">Название · количество · ед. · дата поставки · отпускная цена с НДС · сумма</div>
   <div id="q-rows"></div><div class="row" style="gap:6px"><button type="button" class="btn sm" data-act="q-addrow">+ Препарат из каталога</button><button type="button" class="btn sm" data-act="q-addrow" data-arg="ext" title="Препарат, которого нет в каталоге и прайсе: название, единицу и цену впишите вручную">+ Не из каталога</button></div>
   <div class="spread" style="margin:10px 0"><b>Общая сумма поставки</b><b class="num" id="q-total">0 ₸</b></div>
+  <div id="q-prinfo"></div>
   <div style="font-weight:600;margin-bottom:4px">Порядок оплаты</div>
   <div class="f">
    <label class="fld"><span>Долю первого платежа указать в</span><select id="q_payMode"><option value="pct">процентах</option><option value="sum">сумме, ₸</option></select></label>
@@ -2449,14 +2472,14 @@ function qEdit(id,pre){
   <div class="muted" id="q-msg" style="font-size:12px;margin-top:6px"></div></div>`;
   m.hidden=false;
   const set=(k,v)=>{const e=$('#q_'+k);if(e)e.value=v==null?'':v};
-  ['dept','manager','date','status','client','buyer','payMode','prepayDate','finalDate','requisites','note','kpDate','delivery','c1','c2','c3','c4','ship','shipAddr'].forEach(k=>set(k,QW[k]));
+  ['dept','manager','date','status','client','buyer','payMode','prepayDate','finalDate','requisites','note','kpDate','delivery','c1','c2','c3','c4','ship','shipAddr','ptype'].forEach(k=>set(k,QW[k]));if($('#q_ptype')&&!$('#q_ptype').value)$('#q_ptype').value='farm';
   set('payv',QW.payMode==='sum'?QW.first:QW.pct);if(!$('#q_ship').value)$('#q_ship').value='pickup';$('#q_numv').textContent=QW.num||'';
   if(!qCanApprove()){const so=$('#q_status');if(so)[...so.options].forEach(o=>{if((o.value==='approved'||o.value==='rejected')&&o.value!==QW.status)o.disabled=true})}
   if(QW.status==='rejected'&&QW.rejectNote){const mm=$('#q-msg');if(mm)mm.textContent='Отклонена: '+QW.rejectNote}
   qRows();qUpd();
   QCL=clientList();
   m.oninput=m.onchange=e=>{if(!QW||!e.target.closest('#qf'))return;const t=e.target;
-    if(t.dataset&&t.dataset.i!=null&&t.dataset.k==='name'){const i=+t.dataset.i,p=prodPrices()[t.value],u=prodUnits()[t.value];const row=t.closest('.qrow');if(u)row.querySelector('[data-k=unit]').value=u;const pe=row.querySelector('[data-k=price]');if(p&&!nf(pe.value))pe.value=p}
+    if(t.dataset&&t.dataset.i!=null&&t.dataset.k==='name'){const i=+t.dataset.i,p=prPrice(t.value,($('#q_ptype')||{}).value,qPct())||prodPrices()[t.value],u=prodUnits()[t.value];const row=t.closest('.qrow');if(u)row.querySelector('[data-k=unit]').value=u;const pe=row.querySelector('[data-k=price]');if(p&&!nf(pe.value))pe.value=p}
     if(t.id==='q_client'&&e.type==='input')qCl(t.value);
     if(t.id==='q_manager'){const d=$('#q_dept');if(d&&(!d.value||d.value===lastDept(QW.manager)))d.value=lastDept(t.value);QW.manager=t.value}
     if(t.id==='q_payMode'){const old=QW._m||'pct',v=$('#q_payv').value,tmp=qRead(),c=qCalc({...tmp,payMode:old,pct:old==='pct'?v:'',first:old==='sum'?v:''});$('#q_payv').value=t.value==='sum'?(c.first||''):(c.pct||'')}
@@ -2475,31 +2498,70 @@ function qRows(){
   $('#q-rows').innerHTML=QW.items.map((i,n)=>`<div class="qrow" data-n="${n}" style="display:grid;grid-template-columns:minmax(150px,1fr) 70px 54px 128px 92px 92px 24px;gap:5px;margin-bottom:5px;align-items:center">
    <span style="position:relative;min-width:0;display:block"><input data-i="${n}" data-k="name"${i.ext?' style="width:100%;border-style:dashed;padding-right:74px"':' list="dl_prod" style="width:100%"'} value="${esc(i.name)}" placeholder="${i.ext?'Название препарата':'Препарат'}" aria-label="Препарат">${i.ext?'<input type="hidden" data-k="ext" value="1"><span class="chip" style="position:absolute;right:4px;top:50%;transform:translateY(-50%);font-size:10px;pointer-events:none">не из каталога</span>':''}</span><input data-i="${n}" data-k="qty" inputmode="decimal" value="${esc(i.qty)}" placeholder="Кол-во" aria-label="Количество">
    <select data-i="${n}" data-k="unit" aria-label="Ед.">${u.map(x=>`<option${x===(i.unit||'л')?' selected':''}>${x}</option>`).join('')}</select>
-   <input data-i="${n}" data-k="date" type="date" value="${esc(i.date||'')}" aria-label="Дата поставки"><input data-i="${n}" data-k="price" inputmode="decimal" value="${esc(i.price)}" placeholder="Цена" aria-label="Цена">
-   <span class="num muted qsum" style="text-align:right;font-size:13px"></span><button type="button" class="x" data-act="q-delrow" data-arg="${n}" aria-label="Убрать" style="border:0;background:none;font-size:18px;cursor:pointer;color:var(--muted)">×</button></div>`).join('');
+   <input data-i="${n}" data-k="date" type="date" value="${esc(i.date||'')}" aria-label="Дата поставки"><span style="position:relative;display:block;min-width:0"><input data-i="${n}" data-k="price" inputmode="decimal" value="${esc(i.price)}" placeholder="Цена" aria-label="Цена" style="width:100%${prItems().length?';padding-right:20px':''}">${prItems().length?`<button type="button" data-act="q-prmenu" data-arg="${n}" aria-label="Выбрать цену из прайса" title="Цены из прайса" style="position:absolute;right:2px;top:50%;transform:translateY(-50%);border:0;background:none;cursor:pointer;color:var(--muted);font-size:12px;padding:2px 4px">▾</button>`:''}</span>
+   <span class="num muted qsum" style="text-align:right;font-size:13px"></span><button type="button" class="x" data-act="q-delrow" data-arg="${n}" aria-label="Убрать" style="border:0;background:none;font-size:18px;cursor:pointer;color:var(--muted)">×</button><div class="qhint" style="grid-column:1/-1;text-align:right;font-size:11.5px;margin-top:-3px" hidden></div></div>`).join('');
 }
 function qRead(){
   const q=QW;
   q.items=[...document.querySelectorAll('#q-rows .qrow')].map(r=>{const o={};r.querySelectorAll('[data-k]').forEach(e=>o[e.dataset.k]=e.value);return o});
-  ['dept','manager','date','status','client','buyer','payMode','prepayDate','finalDate','requisites','note','kpDate','delivery','c1','c2','c3','c4','ship','shipAddr'].forEach(k=>{const e=$('#q_'+k);if(e)q[k]=e.value});
+  ['dept','manager','date','status','client','buyer','payMode','prepayDate','finalDate','requisites','note','kpDate','delivery','c1','c2','c3','c4','ship','shipAddr','ptype'].forEach(k=>{const e=$('#q_'+k);if(e)q[k]=e.value});
   const v=$('#q_payv').value;if(q.payMode==='sum'){q.first=v;q.pct=''}else{q.pct=v;q.first=''}
   return q;
 }
 function qUpd(){
   const q=qRead(),c=qCalc(q);QW._m=q.payMode;
   document.querySelectorAll('#q-rows .qrow').forEach((r,n)=>{const it=q.items[n];r.querySelector('.qsum').textContent=it&&(nf(it.qty)*nf(it.price))?nfmt(nf(it.qty)*nf(it.price)):''});
-  $('#q-total').textContent=money(c.total);
+  $('#q-total').textContent=money(c.total);qPrHints(q,c);
   $('#q-pl').textContent=q.payMode==='sum'?'Первый платёж, ₸':'Первый платёж, %';
   $('#q-payinfo').textContent=c.total?(q.payMode==='sum'?'Это '+nfmt(c.pct)+'% от суммы':'Сумма первого платежа: '+money(c.first))+' · остаток '+money(c.rest):'';
   const d=qConds(Object.assign({},q,{c1:'',c2:'',c3:'',c4:''}),c);[1,2,3,4].forEach(n=>{const e=$('#q_c'+n);if(e)e.placeholder=d[n-1]});
   const ok=q.status==='approved';const b=$('#q-kpbtn');if(b){b.disabled=!ok;b.title=ok?'':'КП формируется после согласования заявки (статус «Согласована»)'}
+}
+/* заниженные цены в сохранённой заявке (считается у тех, кому база отдаёт прайс) */
+function qLow(q){if(!prItems().length||!q)return null;const t=q.ptype||'farm',lv=prLvl(q.payEmpty===false?q.pct:(q.payEmpty||!nf(q.pct)?100:q.pct));let n=0,st=0;
+  for(const it of (q.items||[])){const pi=prFind(it.name),pr=nf(it.price);if(!pi||!pr)continue;const lp=prVal(pi,t,lv),sp=prStopOf(pi,lv);if(sp&&pr<sp){st++;n++}else if(lp&&pr<lp)n++}
+  return n?{n,st}:null}
+const qLowChip=q=>{const l=qLow(q);return l?`<span class="chip ${l.st?'bad':'warn'}">${l.st?'ниже стоп-цены: '+l.st:'ниже прайса: '+l.n}</span> `:''};
+function qLowBanner(){
+  if(!isOwner||!prItems().length)return '';const seen=qSeen();
+  const L=S.quotes.filter(q=>q.status!=='draft'&&q.status!=='rejected'&&qLow(q)&&!seen['low|'+q.id+'|'+(q.updatedAt||0)]).sort((a,b)=>(b.updatedAt||0)-(a.updatedAt||0));
+  if(!L.length)return '';
+  return `<div class="banner" style="display:block;border-color:var(--bad,#c62828)"><b>⚠ Цены ниже прайса в заявках на КП: ${L.length}</b><div style="margin-top:8px;display:grid;gap:6px">${L.map(q=>`<div class="row" style="gap:8px;align-items:center;flex-wrap:wrap"><span style="flex:1 1 260px">${qLowChip(q)}№ ${esc(q.num||'')} · <b>${esc(q.client||'')}</b> · ${esc(q.manager||'')} · ${nfmt(q.total||0)} ₸</span><button class="btn sm" data-act="qa-open" data-id="${q.id}">Открыть</button><button class="btn sm" data-act="qa-seen" data-id="low|${q.id}" data-arg="${q.updatedAt||0}">Понятно</button></div>`).join('')}</div></div>`;
+}
+/* меню цены в строке заявки: рекомендуемая / дилерская / стоп при текущей предоплате */
+function qPrMenu(n,btn){
+  document.querySelectorAll('.qpm').forEach(x=>x.remove());const q=qRead(),it=q.items[n],pi=it&&prFind(it.name);
+  const lv=prLvl(qPct()),big=qCalc(q).total>prBig(),P=PR_LV[lv]+'%';
+  const o=pi?[['Рекомендуемая · '+P,prVal(pi,'farm',lv)],['Дилерская · '+P,+pi.dealer?prAt(pi.dealer,lv,'dealer'):0]].concat(prCanStop()?[['Стоп · '+P+(big?'':' (только >'+nfmt(prBig()/1e6)+' млн)'),prStopOf(pi,lv),1]]:[]).filter(x=>x[1]):[];
+  const d=document.createElement('div');d.className='qpm';d.style.cssText='position:absolute;right:0;top:100%;z-index:9;background:var(--surface,#fff);border:1px solid var(--line);border-radius:8px;box-shadow:0 6px 18px rgba(0,0,0,.18);min-width:230px;font-size:13px';
+  d.innerHTML=(o.length?o.map(x=>`<div data-act="q-prpick" data-arg="${n}" data-id="${x[1]}" style="padding:7px 10px;cursor:pointer;display:flex;justify-content:space-between;gap:12px;white-space:nowrap${x[2]?';color:var(--bad,#c62828)':''}"><span>${esc(x[0])}</span><b>${fmt(x[1])}</b></div>`).join(''):'<div class="muted" style="padding:7px 10px">Препарата нет в прайсе</div>')+`<div data-act="q-prpick" data-arg="${n}" data-id="" style="padding:7px 10px;cursor:pointer;border-top:1px solid var(--line)">Своя цена…</div>`;
+  btn.parentNode.appendChild(d);
+}
+/* прайс в заявке: % предоплаты (пусто — считаем 100%), подсказки по строкам, стоп-цена для контрактов больше 65 млн */
+function qPct(){const e=$('#q_payv');if(!e||String(e.value).trim()==='')return 100;return qCalc(qRead()).pct}
+function qPrHints(q,c){
+  const box=$('#q-prinfo');if(!prItems().length){if(box)box.innerHTML='';return}
+  const t=q.ptype||'farm',pct=($('#q_payv')&&String($('#q_payv').value).trim()==='')?100:c.pct,lv=prLvl(pct),big=c.total>prBig(),cs=prCanStop();let below=0,belowStop=0;
+  document.querySelectorAll('#q-rows .qrow').forEach((r,n)=>{const it=q.items[n],h=r.querySelector('.qhint');if(!h)return;const pi=it&&prFind(it.name);
+    if(!pi){h.hidden=true;return}
+    const lp=prVal(pi,t,lv),sp=prStopOf(pi,lv),pr=nf(it.price);let txt=[],col='var(--muted)';
+    if(lp)txt.push('прайс '+nfmt(lp)+' ₸ ('+PR_LV[lv]+'% предопл.)');if(cs&&sp)txt.push('стоп '+nfmt(sp));
+    if(pi.chk)txt.push('⚠ цена в прайсе на проверке');
+    if(pr&&cs&&sp&&pr<sp){col='var(--bad,#c62828)';txt.push('ниже стоп-цены');belowStop++}
+    else if(pr&&lp&&pr<lp){col='var(--warn,#b26a00)';txt.push('ниже прайса');below++}
+    h.style.color=col;h.textContent=txt.join(' · ');h.hidden=!txt.length;const pe=r.querySelector('[data-k=price]');if(pe){pe.style.borderColor=col==='var(--muted)'?'':col;pe.style.background=col==='var(--muted)'?'':(col.includes('bad')?'#fdecec':'#fff6e5')}});
+  if(!box)return;const ask=QW&&QW.stopAsk,st=q.status;let h='';
+  if(big){h=ask?`<div class="banner" style="display:block">${st==='approved'?'✅ Цены ниже прайса согласованы директором.':st==='rejected'?'❌ Директор не согласовал цены ниже прайса. Поправьте цены и отправьте снова: <button type="button" class="btn sm" data-act="q-stopask">Отправить ещё раз</button>':'⏳ Запрошено согласование стоп-цены — ждёт решения директора.'}</div>`
+    :`<div class="banner" style="display:block">Контракт больше ${nfmt(prBig()/1e6)} млн ₸: цену можно опустить ниже прайса, до стоп-цены — после согласования с директором. Впишите нужные цены и нажмите кнопку.<div style="margin-top:6px"><button type="button" class="btn sm pri" data-act="q-stopask">Указать стоп-цену — на согласование директору</button></div></div>`}
+  else if(below||belowStop)h=`<div class="banner" style="display:block;border-color:var(--warn,#e08a00)">⚠ ${below+belowStop} ${below+belowStop===1?'позиция':'позиции'} ниже прайса. Цена ниже прайса — только для контрактов больше ${nfmt(prBig()/1e6)} млн ₸ и после согласования с директором.</div>`;
+  box.innerHTML=h;
 }
 async function qSave(quiet){
   const q=qRead(),c=qCalc(q);
   if(!q.client.trim()){$('#q-msg').textContent='Укажите контрагента.';return false}
   const items=c.items.map(i=>({name:i.name,qty:nf(i.qty),unit:i.unit||'л',price:nf(i.price),date:i.date||'',...(i.ext?{ext:1}:{})}));
   const id=q.id||newId('quotes');
-  const data={...q,id:undefined,items,total:c.total,firstSum:c.first,pct:c.pct,num:q.num,manager:q.manager||meDef(),updatedAt:Date.now()};
+  const data={...q,id:undefined,items,total:c.total,firstSum:c.first,pct:c.pct,payEmpty:String((q.payMode==='sum'?q.first:q.pct)??'').trim()==='',num:q.num,manager:q.manager||meDef(),updatedAt:Date.now()};
   delete data.id;delete data._m;delete data._u;
   const prev=q.id?byId(S.quotes,q.id):null,owner=(prev&&prev._u)||myUid;
   if(!qCanApprove()&&(data.status==='approved'||data.status==='rejected')&&(!prev||prev.status!==data.status)){data.status=prev?prev.status:'sent';const e=$('#q_status');if(e)e.value=data.status;toast('Согласовать или отклонить заявку может только директор')}
@@ -2665,6 +2727,10 @@ async function qAct(a,id,arg){
   else if(a==='q-addrow'){qRead();const last=QW.items[QW.items.length-1];const blank=last&&!last.name&&!last.qty&&!last.price;const it={name:'',qty:'',unit:'л',price:'',date:(last||{}).date||''};if(arg==='ext')it.ext=1;if(blank)QW.items[QW.items.length-1]=it;else QW.items.push(it);qRows();qUpd();const ins=document.querySelectorAll('#q-rows [data-k=name]');if(ins.length)ins[ins.length-1].focus()}
   else if(a==='q-delrow'){qRead();QW.items.splice(+arg,1);if(!QW.items.length)QW.items.push({name:'',qty:'',unit:'л',price:'',date:''});qRows();qUpd()}
   else if(a==='q-save'){if(await qSave()){}}
+  else if(a==='q-prmenu'){const b=document.querySelector(`#q-rows [data-act="q-prmenu"][data-arg="${arg}"]`);if(b)qPrMenu(+arg,b)}
+  else if(a==='q-prpick'){const r=document.querySelectorAll('#q-rows .qrow')[+arg],pe=r&&r.querySelector('[data-k=price]');document.querySelectorAll('.qpm').forEach(x=>x.remove());if(pe){if(id)pe.value=id;else{pe.select();pe.focus()}qUpd()}}
+  else if(a==='q-prfill'){const q=qRead(),t=q.ptype||'farm',pct=qPct();let n=0;document.querySelectorAll('#q-rows .qrow').forEach((r,i)=>{const v=prPrice(q.items[i]&&q.items[i].name,t,pct);if(v){r.querySelector('[data-k=price]').value=v;n++}});qUpd();toast(n?'Цены прайса подставлены: '+n:'В строках нет препаратов из прайса')}
+  else if(a==='q-stopask'){QW.stopAsk=1;const e=$('#q_status');if(e)e.value='sent';if(await qSave(true)){toast('Заявка отправлена директору на согласование стоп-цены');qUpd()}}
   else if(a==='q-del'){const b=document.querySelector('[data-act=q-del]');if(b&&!b.dataset.sure){b.dataset.sure=1;b.textContent='Точно удалить?';return}if(QW&&QW.id){await del('quotes',QW.id);QW=null;qList()}}
   else if(a==='q-pickcl'){const L=$('#q-cl'),x=L&&L._r&&L._r[+arg];if(x){$('#q_client').value=x[0];L.hidden=true;qUpd()}}
   else if(a==='q-prev')qPreview(arg);
@@ -2986,7 +3052,8 @@ function anLoad(){return anLoading||(anLoading=fetch('data/analogs.json').then(r
 let cf={q:'',group:'',crop:'',obj:'',st:'',sub:'cat'};
 function prodText(p){return (p.name+' '+(p.aliases||[]).join(' ')+' '+(p.formFull||'')+' '+p.active+' '+p.group+' '+((p.catalogInfo&&p.catalogInfo.meta&&p.catalogInfo.meta.purpose)||'')+' '+p.regs.map(r=>r.crop+' '+r.target).join(' ')).toLowerCase().replace(/ё/g,'е')}
 function vProducts(){
-  const sub=`<div class="row" role="group" aria-label="Раздел"><button class="btn sm${cf.sub==='cat'?' pri':''}" data-act="prod-sub" data-arg="cat">Каталог ФМРус · ${CATALOG.length}</button><button class="btn sm${cf.sub==='own'?' pri':''}" data-act="prod-sub" data-arg="own">Цены и сезон · ${S.products.length}</button></div>`;
+  const sub=`<div class="row" role="group" aria-label="Раздел"><button class="btn sm${cf.sub==='cat'?' pri':''}" data-act="prod-sub" data-arg="cat">Каталог ФМРус · ${CATALOG.length}</button><button class="btn sm${cf.sub==='own'?' pri':''}" data-act="prod-sub" data-arg="own">Цены и сезон · ${S.products.length}</button>${prItems().length||isOwner?`<button class="btn sm${cf.sub==='price'?' pri':''}" data-act="prod-sub" data-arg="price">Прайс ${PR_Y} · ${prItems().length}</button>`:''}</div>`;
+  if(cf.sub==='price')return `<div class="spread">${sub}</div>`+vPrice();
   if(cf.sub==='own')return `<div class="spread">${sub}${isOwner?'<button class="btn pri" data-act="new-product">+ Позиция</button>':''}</div>`+ownProducts();
   const opt=(arr,v,all)=>`<option value="">${all}</option>`+arr.map(x=>{const val=x&&x.v?x.v:Array.isArray(x)?x[0]:x,lab=x&&x.v?x.l:Array.isArray(x)?`${x[0]} · ${x[1]}`:x;return `<option value="${esc(val)}"${val===v?' selected':''}>${esc(lab)}</option>`}).join('');
   return `<div class="spread">${sub}<span class="row" style="gap:8px">${isOwner?'<button class="btn sm" data-act="cat-edit" data-id="-1">+ Препарат</button>':''}${scCan()?'<button class="btn sm" data-act="scheme-open">Схема защиты · бета</button>':''}<span class="muted" id="cf-count"></span></span></div>
@@ -3308,6 +3375,39 @@ document.addEventListener('input',e=>{const t=e.target;if(!t||!t.classList||!t.c
   pan.querySelectorAll('li').forEach(li=>{li.hidden=!!q&&!li.textContent.toLowerCase().replace(/ё/g,'е').includes(q)});
   pan.querySelectorAll('details.am').forEach(d=>{if(q){d.open=[...d.querySelectorAll('li')].some(li=>!li.hidden)}});
 });
+/* ---- прайс сезона: таблица с выбором % предоплаты; владелец правит цены по клику ---- */
+let prf={t:'rec',q:''};
+function vPrice(){
+  const L=prItems(),cs=prCanStop();if(prf.t==='stop'&&!cs)prf.t='rec';const t=prf.t;setTimeout(prFilt,0);
+  if(!L.length)return '<div class="empty">Прайс '+PR_Y+' ещё не загружен.</div>';
+  const m=(prDoc()||{}).mk,mk=Array.isArray(m)?m:((m&&m[t])||[1.07,1.04,1.05]),pc=x=>nfmt(Math.round((x-1)*1000)/10);
+  const val=(it,l)=>t==='stop'?prStopOf(it,l):(+it[t]?prAt(it[t],l,t):0);
+  const td=(v,b)=>`<td class="r num">${v?(b?'<b>'+fmt(v)+'</b>':fmt(v)):'<span class="muted">—</span>'}</td>`;
+  const T=[['rec','Рекомендуемая'],['dealer','Дилерская']].concat(cs?[['stop','Стоп-цена 🔒']]:[]);
+  return `<div class="row" style="margin:10px 0;gap:8px;align-items:center;flex-wrap:wrap"><span class="row" role="group" aria-label="Тип цены" style="gap:4px">${T.map(([k,l])=>`<button class="btn sm${k===t?' pri':''}" data-act="pr-t" data-arg="${k}">${l}</button>`).join('')}</span><input id="prf-q" type="search" placeholder="Препарат или д.в." value="${esc(prf.q)}" style="flex:1 1 200px;min-width:0"></div>
+  <div class="muted" style="font-size:12px;margin-bottom:8px">Цены ₸ за л/кг с НДС 16%, колонки — % предоплаты. Наценка: 50% = +${pc(mk[0])}%, 30% = ещё +${pc(mk[1])}%, 0% = ещё +${pc(mk[2])}%.${t==='stop'?` Стоп-цена — только для контрактов больше ${nfmt(prBig()/1e6)} млн ₸ после согласования с директором.`:''}${isOwner?' Нажмите на строку, чтобы поправить цену.':''}</div>
+  <div class="tbl"><table><thead><tr><th>Препарат</th><th>Пр-во</th><th class="r">100%</th><th class="r">50%</th><th class="r">30%</th><th class="r">0% (отсрочка)</th></tr></thead><tbody>${L.map(it=>`<tr data-prs="${esc((prName(it)+' '+(it.ai||'')).toLowerCase().replace(/ё/g,'е'))}"${isOwner?` class="click" data-act="pr-edit" data-id="${esc(it.k)}"`:''}><td><b>${esc(prName(it))}</b>${it.chk?` <span class="chip warn" title="${esc(it.chk)}">⚠ проверить</span>`:''}<div class="muted" style="font-size:11.5px">${esc(it.ai||'')}</div></td><td>${esc(it.org||'')}</td>${[0,1,2,3].map(l=>td(val(it,l),!l)).join('')}</tr>`).join('')}</tbody></table></div>`;
+}
+function prFilt(){const q=prf.q.toLowerCase().replace(/ё/g,'е').trim();document.querySelectorAll('[data-prs]').forEach(r=>r.hidden=!!q&&!r.dataset.prs.includes(q))}
+function prEdit(k){
+  const d=prDoc(),it=prItems().find(x=>x.k===k);if(!d||!it||!isOwner)return;const sd=(S.price_stop||[]).find(x=>x.id===PR_Y)||{stop:{}};
+  const m=$('#modal');m.innerHTML=`<div class="sheet" role="dialog" aria-modal="true" aria-label="Цена в прайсе" style="max-width:460px"><div class="sheet-h"><h2>${esc(prName(it))}</h2><button class="x" data-close aria-label="Закрыть">×</button></div>
+   <div class="muted" style="margin-bottom:8px">Цены при 100% предоплате, ₸ с НДС. Остальные CRM считает сама.</div><div class="f">
+   <label class="fld"><span>Рекомендуемая</span><input id="pe_rec" inputmode="decimal" value="${esc(it.rec||'')}"></label>
+   <label class="fld"><span>Дилерская</span><input id="pe_dealer" inputmode="decimal" value="${esc(it.dealer||'')}"></label>
+   <label class="fld"><span>Стоп-цена</span><input id="pe_stop" inputmode="decimal" value="${esc((sd.stop||{})[k]||'')}"></label>
+   <label class="fld wide"><span>Пометка «проверить» (пусто — снять)</span><input id="pe_chk" value="${esc(it.chk||'')}"></label></div>
+   <div class="actions"><span></span><button class="btn pri" data-act="pr-save" data-id="${esc(k)}">Сохранить</button></div></div>`;m.hidden=false;
+}
+async function prSave(k){
+  const d=JSON.parse(JSON.stringify(prDoc()||{}));const it=(d.items||[]).find(x=>x.k===k);if(!it)return;
+  const v=id=>{const x=Math.round(nf($('#'+id).value));return x||null};
+  it.rec=v('pe_rec');it.dealer=v('pe_dealer');const c=$('#pe_chk').value.trim();if(c)it.chk=c;else delete it.chk;
+  const sd=JSON.parse(JSON.stringify((S.price_stop||[]).find(x=>x.id===PR_Y)||{season:PR_Y,stop:{}}));sd.stop=sd.stop||{};const st=v('pe_stop');if(st)sd.stop[k]=st;else delete sd.stop[k];
+  delete d.id;delete d._u;delete sd.id;delete sd._u;d.updatedAt=Date.now();
+  const ok=await putAt('shared','price',PR_Y,d)&&await putAt('shared','price_stop',PR_Y,sd);
+  if(ok){const pd=prDoc();if(pd)pd.items=d.items;const ps=(S.price_stop||[]).find(x=>x.id===PR_Y);if(ps)ps.stop=sd.stop;else (S.price_stop=S.price_stop||[]).push({id:PR_Y,...sd});$('#modal').hidden=true;toast('Цена сохранена');render()}else toast('Не удалось сохранить');
+}
 function ownProducts(){
   if(!S.products.length)return empty('Здесь руководитель ведёт цены и сезон применения.',isOwner?`<button class="btn pri" data-act="new-product">+ Позиция</button>`:'');
   const a=S.products.slice().sort((x,y)=>(x.cat||'').localeCompare(y.cat||'','ru')||x.name.localeCompare(y.name,'ru'));
@@ -3453,7 +3553,7 @@ function bkPanel(){
 }
 let pnamesP=null;
 function loadPNames(){if(pnamesP)return pnamesP;pnamesP=(async()=>{try{const u=await window.claude.use('user');const a=await u.allProfiles();a.forEach(x=>PNAMES[x.old_uid]=x.name);if(tab==='data'||tab==='agro')render()}catch(e){}})();return pnamesP}
-const ROLE_SH={lite:'Только журнал/охват',agro:'Агроном',acct:'Бухгалтер',inCall:'Звонок клиента',qApprove:'Согласует КП',qNag:'Уведомл. о КП',map:'Карта',scheme:'Схема защиты',gps:'GPS'};
+const ROLE_SH={lite:'Только журнал/охват',agro:'Агроном',acct:'Бухгалтер',inCall:'Звонок клиента',qApprove:'Согласует КП',qNag:'Уведомл. о КП',map:'Карта',scheme:'Схема защиты',gps:'GPS',stop:'Стоп-цены'};
 function rolesPanel(){
   const ids=new Set(Object.keys(PNAMES).concat(REG.map(r=>r.id)));
   const nm=u=>PNAMES[u]||names[u]||((REG.find(r=>r.id===u)||{}).manager)||'ID …'+u.slice(-6);
@@ -3870,7 +3970,8 @@ document.addEventListener('click',async e=>{
   if(e.target.closest&&e.target.closest('.rk'))return;
   {const np=$('#npanel');if(np&&!np.hidden&&!e.target.closest('#npanel')&&!e.target.closest('#bell')){np.hidden=true}}
   {const qi=e.target.closest&&e.target.closest('.qa-it[data-fid]');if(qi){const f=(farmIdx||[]).find(x=>x[9]===qi.dataset.fid);if(f)pkChoose(qi.dataset.p,f);return}
-   if(!(e.target.closest&&e.target.closest('.qa-list,[data-pk]')))document.querySelectorAll('.qa-list').forEach(l=>l.hidden=true)}
+   if(!(e.target.closest&&e.target.closest('.qa-list,[data-pk]')))document.querySelectorAll('.qa-list').forEach(l=>l.hidden=true);
+   if(!(e.target.closest&&e.target.closest('.qpm,[data-act="q-prmenu"]')))document.querySelectorAll('.qpm').forEach(l=>l.remove())}
   const t=e.target.closest('[data-tab],[data-act],[data-close]'); if(!t)return;
   if(t.tagName==='A')e.preventDefault();
   if(t.dataset.tab){setTab(t.dataset.tab);return}
@@ -3922,6 +4023,9 @@ document.addEventListener('click',async e=>{
   else if(a==='reg-del'){try{await db.collection('reg').doc(id).delete()}catch(err){toast('Не удалось убрать')}}
   else if(a==='migrate'||a==='migrate-del')runMigrate(a==='migrate-del');
   else if(a==='prod-sub'){cf.sub=arg;render()}
+  else if(a==='pr-t'){prf.t=arg;render()}
+  else if(a==='pr-edit'){prEdit(id)}
+  else if(a==='pr-save'){prSave(id)}
   else if(a==='acc-m'){accM=arg;render()}
   else if(a==='acc-bulk'&&isOwner){const p=arg.lastIndexOf('|'),r=arg.slice(0,p),v=arg.slice(p+1);await accSet(accM,S.districts.filter(d=>(d.region||'Без области')===r).map(d=>[d,v]))}
   else if(a==='acc-reset'&&isOwner){if(accArm!==accM){accArm=accM;render();return}accArm='';const o=ORG(),A={...(o.acc||{})};delete A[accM];o.acc=A;await put('settings','org',o);render();toast('Все районы у менеджера сняты')}
@@ -4016,6 +4120,7 @@ document.addEventListener('input',e=>{
   else if(t.id==='gq'){gq=t.value;fillGS()}
   else if(t.id==='ff-q'){ff.q=t.value;ff.lim=300;fillFarms()}
   else if(t.id==='cf-q'){cf.q=t.value;fillCatalog()}
+  else if(t.id==='prf-q'){prf.q=t.value;prFilt()}
 });
 document.addEventListener('keydown',e=>{
   if((e.key==='Enter'||e.key===' ')&&e.target.classList&&e.target.classList.contains('pc')){e.preventDefault();e.target.click()}
