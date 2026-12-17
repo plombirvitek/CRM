@@ -2524,7 +2524,9 @@ function qUpd(){
   const ok=q.status==='approved';const b=$('#q-kpbtn');if(b){b.disabled=!ok;b.title=ok?'':'КП формируется после согласования заявки (статус «Согласована»)'}
 }
 /* заниженные цены в сохранённой заявке (считается у тех, кому база отдаёт прайс) */
-function qLow(q){if(!prItems().length||!q)return null;const t=q.ptype||'farm',lv=prLvl(q.payEmpty===false?q.pct:(q.payEmpty||!nf(q.pct)?100:q.pct));let n=0,st=0;
+/* если окончательный расчёт не позже самой ранней отгрузки — к отгрузке оплачено 100% */
+function qPayEff(q,pct){const ds=((q&&q.items)||[]).map(i=>i.date).filter(Boolean).sort();return q&&q.finalDate&&ds.length&&q.finalDate<=ds[0]?100:pct}
+function qLow(q){if(!prItems().length||!q)return null;const t=q.ptype||'farm',lv=prLvl(qPayEff(q,q.payEmpty===false?q.pct:(q.payEmpty||!nf(q.pct)?100:q.pct)));let n=0,st=0;
   for(const it of (q.items||[])){const pi=prFind(it.name),pr=nf(it.price);if(!pi||!pr)continue;const lp=prVal(pi,t,lv),sp=prStopOf(pi,lv);if(sp&&pr<sp){st++;n++}else if(lp&&pr<lp)n++}
   return n?{n,st}:null}
 const qLowChip=q=>{const l=qLow(q);return l?`<span class="chip ${l.st?'bad':'warn'}">${l.st?'ниже стоп-цены: '+l.st:'ниже прайса: '+l.n}</span> `:''};
@@ -2544,14 +2546,14 @@ function qPrMenu(n,btn){
   btn.parentNode.appendChild(d);
 }
 /* прайс в заявке: % предоплаты (пусто — считаем 100%), подсказки по строкам, стоп-цена для контрактов больше 65 млн */
-function qPct(){const e=$('#q_payv');if(!e||String(e.value).trim()==='')return 100;return qCalc(qRead()).pct}
+function qPct(){const e=$('#q_payv');if(!e||String(e.value).trim()==='')return 100;const q=qRead();return qPayEff(q,qCalc(q).pct)}
 function qPrHints(q,c){
   const box=$('#q-prinfo');if(!prItems().length){if(box)box.innerHTML='';return}
-  const t=q.ptype||'farm',pct=($('#q_payv')&&String($('#q_payv').value).trim()==='')?100:c.pct,lv=prLvl(pct),big=c.total>prBig(),cs=prCanStop();let below=0,belowStop=0;
+  const t=q.ptype||'farm',pct=($('#q_payv')&&String($('#q_payv').value).trim()==='')?100:qPayEff(q,c.pct),lv=prLvl(pct),big=c.total>prBig(),cs=prCanStop();let below=0,belowStop=0;
   document.querySelectorAll('#q-rows .qrow').forEach((r,n)=>{const it=q.items[n],h=r.querySelector('.qhint');if(!h)return;const pi=it&&prFind(it.name);
     if(!pi){h.hidden=true;return}
     const lp=prVal(pi,t,lv),sp=prStopOf(pi,lv),pr=nf(it.price);let txt=[],col='var(--muted)';
-    if(pi.org)txt.push(pi.org);if(lp)txt.push('прайс '+nfmt(lp)+' ₸ ('+PR_LV[lv]+'% предопл.)');if(cs&&sp)txt.push('стоп '+nfmt(sp));
+    if(pi.org)txt.push(pi.org);if(lp)txt.push('прайс '+nfmt(lp)+' ₸ ('+(lv===0&&nf(c.pct)<100&&qPayEff(q,0)===100?'оплата 100% до отгрузки':PR_LV[lv]+'% предопл.')+')');if(cs&&sp)txt.push('стоп '+nfmt(sp));
     if(pi.chk)txt.push('⚠ цена в прайсе на проверке');
     if(pr&&cs&&sp&&pr<sp){col='var(--bad,#c62828)';txt.push('ниже стоп-цены');belowStop++}
     else if(pr&&lp&&pr<lp){col='var(--warn,#b26a00)';txt.push('ниже прайса');below++}
