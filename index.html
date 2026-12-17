@@ -2410,8 +2410,9 @@ async function wbSheetsPaint(force){
   }catch(e){}
 }
 async function qBannerPaint(){wbRemind();wbSheetsPaint();const b=$('#banner');if(b&&ready&&db&&myUid&&!(regReady&&!isOwner&&!myReg))b.innerHTML=qBanner()}
+const qDecider=()=>({u_myakisheva:'Мякишева О.А.',u_hgT9ICEs5lsbeakc9Uzojg:'Виктор'})[myUid]||(myReg&&myReg.manager)||'Директор';
 async function qDecide(id,ok,note){const q=byId(S.quotes,id);if(!q)return;
-  const patch={status:ok?'approved':'rejected',decidedAt:Date.now(),decidedBy:({u_myakisheva:'Мякишева О.А.',u_hgT9ICEs5lsbeakc9Uzojg:'Виктор'})[myUid]||(myReg&&myReg.manager)||'Директор',rejectNote:ok?'':(note||'')};
+  const patch={status:ok?'approved':'rejected',decidedAt:Date.now(),decidedBy:qDecider(),rejectNote:ok?'':(note||'')};
   try{await db.collection('mgr/'+q._u+'/quotes').doc(id).update(patch);Object.assign(q,patch);for(const arr of Object.values(store.quotes||{}))(arr||[]).forEach(x=>{if(x.id===id)Object.assign(x,patch)});qBannerPaint();toast(ok?'Заявка № '+(q.num||'')+' согласована':'Заявка № '+(q.num||'')+' отклонена');render()}catch(e){toast('Не удалось сохранить решение: '+((e&&e.code)||'ошибка'))}}
 /* ---- список и редактор ---- */
 function qList(){
@@ -2474,7 +2475,7 @@ function qEdit(id,pre){
    <label class="fld wide"><span>Доставка</span><input id="q_delivery" placeholder="самовывоз / доставка ТК"></label>
    ${[1,2,3,4].map(n=>`<label class="fld wide"><span>Пункт ${n}</span><textarea id="q_c${n}" rows="2"></textarea></label>`).join('')}</div></details>
   <div class="actions"><span>${QW.id?'<button type="button" class="btn danger" data-act="q-del">Удалить</button>':''}</span>
-   <span class="row" style="flex-wrap:wrap;justify-content:flex-end"><button type="button" class="btn" data-act="q-prev" data-arg="app">Заявка · PDF</button><button type="button" class="btn" data-act="q-prev" data-arg="kp" id="q-kpbtn">КП · PDF</button><button type="button" class="btn" data-act="q-dog" title="Договор поставки и приложение в Word по данным заявки">Договор · Word</button><button type="button" class="btn" data-act="q-back">К списку</button><button type="button" class="btn" data-act="q-save" title="Сохранить как черновик">Сохранить</button><button type="button" class="btn pri" data-act="q-send">Отправить на согласование</button></span></div>
+   <span class="row" style="flex-wrap:wrap;justify-content:flex-end"><button type="button" class="btn" data-act="q-prev" data-arg="app">Заявка · PDF</button><button type="button" class="btn" data-act="q-prev" data-arg="kp" id="q-kpbtn">КП · PDF</button><button type="button" class="btn" data-act="q-dog" title="Договор поставки и приложение в Word по данным заявки">Договор · Word</button><button type="button" class="btn" data-act="q-back">К списку</button><button type="button" class="btn" data-act="q-save" title="Сохранить как черновик">Сохранить</button>${qCanApprove()?'<button type="button" class="btn" data-act="q-rej">Отклонить</button><button type="button" class="btn pri" data-act="q-appr">Согласовать</button>':'<button type="button" class="btn pri" data-act="q-send">Отправить на согласование</button>'}</span></div>
   <div class="muted" id="q-msg" style="font-size:12px;margin-top:6px"></div></div>`;
   m.hidden=false;
   const set=(k,v)=>{const e=$('#q_'+k);if(e)e.value=v==null?'':v};
@@ -2574,6 +2575,7 @@ async function qSave(quiet){
   const prev=q.id?byId(S.quotes,q.id):null,owner=(prev&&prev._u)||myUid;
   if(!qCanApprove()&&(data.status==='approved'||data.status==='rejected')&&(!prev||prev.status!==data.status)){data.status=prev?prev.status:'sent';const e=$('#q_status');if(e)e.value=data.status;toast('Согласовать или отклонить заявку может только директор')}
   if(data.status==='sent'&&(!prev||prev.status!=='sent')){data.sentAt=Date.now();delete data.rejectNote}
+  if(qCanApprove()&&(data.status==='approved'||data.status==='rejected')&&(!prev||prev.status!==data.status)){data.decidedAt=Date.now();data.decidedBy=qDecider();if(data.status==='approved')data.rejectNote=''}
   const ok=owner===myUid?await put('quotes',id,data):await putAt(owner,'quotes',id,data);
   if(ok){QW.id=id;if(!quiet)$('#q-msg').textContent='Сохранено.'}
   return ok;
@@ -2734,6 +2736,8 @@ async function qAct(a,id,arg){
   else if(a==='q-addrow'){qRead();const last=QW.items[QW.items.length-1];const blank=last&&!last.name&&!last.qty&&!last.price;const it={name:'',qty:'',unit:'л',price:'',date:(last||{}).date||''};if(arg==='ext')it.ext=1;if(blank)QW.items[QW.items.length-1]=it;else QW.items.push(it);qRows();qUpd();const ins=document.querySelectorAll('#q-rows [data-k=name]');if(ins.length)ins[ins.length-1].focus()}
   else if(a==='q-delrow'){qRead();QW.items.splice(+arg,1);if(!QW.items.length)QW.items.push({name:'',qty:'',unit:'л',price:'',date:''});qRows();qUpd()}
   else if(a==='q-save'){const e=$('#q_status');if(e&&!qCanApprove())e.value='draft';if(await qSave()){qUpd();const m=$('#q-msg');if(m&&!qCanApprove())m.textContent='Сохранено как черновик.'}}
+  else if(a==='q-appr'){const e=$('#q_status');if(e)e.value='approved';if(await qSave(true)){qUpd();$('#q-msg').textContent='Заявка согласована.';toast('Заявка № '+(QW.num||'')+' согласована');qBannerPaint()}}
+  else if(a==='q-rej'){const note=prompt('Причина отказа (увидит менеджер):','');if(note===null)return;QW.rejectNote=note.trim();const e=$('#q_status');if(e)e.value='rejected';if(await qSave(true)){qUpd();$('#q-msg').textContent='Заявка отклонена.';toast('Заявка № '+(QW.num||'')+' отклонена');qBannerPaint()}}
   else if(a==='q-send'){const e=$('#q_status');if(e)e.value='sent';if(await qSave(true)){qUpd();$('#q-msg').textContent='Отправлено на согласование.';toast('Заявка отправлена на согласование')}}
   else if(a==='q-prmenu'){const b=document.querySelector(`#q-rows [data-act="q-prmenu"][data-arg="${arg}"]`);if(b)qPrMenu(+arg,b)}
   else if(a==='q-prpick'){const r=document.querySelectorAll('#q-rows .qrow')[+arg],pe=r&&r.querySelector('[data-k=price]');document.querySelectorAll('.qpm').forEach(x=>x.remove());if(pe){if(id)pe.value=id;else{pe.select();pe.focus()}qUpd()}}
