@@ -99,7 +99,7 @@ const downloads={async save({filename,data}){if(!(data instanceof Blob)){const x
 window.claude={use:async n=>{if(n==='db'){await ensureLogin();return db}if(n==='user'){await ensureLogin();return user}if(n==='downloads')return downloads;return null}};
 window.__sbLogout=()=>{lsSet(SK,null);location.reload()};
 window.__sbCatalog=async()=>{await ensureLogin();const r=await rest('docs?coll=eq.catalog&select=id,data');const a=await r.json();return a.map(x=>({id:x.id,...(x.data||{})}))};
-window.__sbPrice=async y=>{await ensureLogin();const r=await rest('docs?coll=eq.price&id=eq.'+encodeURIComponent(y)+'&select=data');const a=await r.json();return a.length?a[0].data:null};
+window.__sbPrice=async y=>{await ensureLogin();const g=async c=>{const r=await rest('docs?coll=eq.'+c+'&id=eq.'+encodeURIComponent(y)+'&select=data');const a=await r.json();return Array.isArray(a)&&a.length?a[0].data:null};const d=await g('price');if(d){const st=await g('price_stop');d._stop=(st&&st.stop)||{}}return d};
 window.__sbDeals=async()=>{await ensureLogin();const r=await rest('docs?coll=like.mgr/*/deals&select=data');const a=await r.json();return a.map(x=>x.data||{})};
 })();
 </script>
@@ -250,7 +250,7 @@ async function loadDbCat(){try{if(window.__sbCatalog){const a=await window.__sbC
 /* прайс сезона из CRM (Препараты → Прайс): цена плана = рекомендуемая при 100% предоплате (нет — дилерская); цена, вписанная здесь вручную, главнее.
    Позиции прайса, которых нет в каталоге и в списке ниже, добавляются в план сами. */
 let PRICE={},PRX=[];
-async function loadPrice(){try{if(!window.__sbPrice)return;const d=await window.__sbPrice(season);PRICE={};PRX=[];if(d&&Array.isArray(d.items))for(const it of d.items){const v=+it.rec||+it.dealer||0;const ks=it.keys||[it.k];ks.forEach(k=>{if(v)PRICE[k]=v});PRX.push(it)}buildCat();render()}catch(e){}}
+async function loadPrice(){try{if(!window.__sbPrice)return;const d=await window.__sbPrice(season);PRICE={};PRX=[];if(d&&Array.isArray(d.items))for(const it of d.items){const v=+(d._stop||{})[it.k]||+it.rec||+it.dealer||0;/* план считаем по стоп-цене при 100% предоплате */const ks=it.keys||[it.k];ks.forEach(k=>{if(v)PRICE[k]=v});PRX.push(it)}buildCat();render()}catch(e){}}
 function buildCat(){const pr=k=>(EXT.prices||{})[k]||PRICE[k]||null;CAT=catSrc().map(c=>({id:c.k,name:c.name,group:c.group,ai:c.ai,unit:c.unit,origin:c.origin,isNew:c.new,price:pr(c.k)})).concat((EXT.extra||[]).map(x=>({...x,extra:true,price:pr(x.id)})));
  const have=new Set(CAT.map(p=>p.id));for(const it of PRX)if(!(it.keys||[it.k]).some(k=>have.has(k)))CAT.push({id:it.k,name:it.nm||it.name,group:it.grp||'Гербициды',ai:it.ai||'',unit:/г\/кг|вдг|в\.д\.г|с\.п\./i.test(it.ai||'')?'кг':'л',origin:it.org||'',extra:true,fromPrice:true,price:pr(it.k)})}
 buildCat();
