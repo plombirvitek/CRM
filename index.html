@@ -4148,11 +4148,13 @@ renderBell();init();
 
 <script>
 /* автообновление: раз в 12 часов (данные и так обновляются на лету) и сразу после выхода новой версии сайта — только когда не открыта форма и ничего не вводится */
-(()=>{const T0=Date.now(),EVERY=12*36e5;let base=null,want=false;
+(()=>{const T0=Date.now(),EVERY=12*36e5;let want=false;
+/* сравниваем с кодом, который реально загружен (страница могла прийти из кэша браузера старой) */
+const ME=[...document.scripts].filter(x=>!x.src).map(x=>x.textContent).sort((a,b)=>b.length-a.length)[0]||'';
 const busy=()=>{const m=['#modal','#modal2'].some(q=>{const e=document.querySelector(q);return e&&!e.hidden&&e.innerHTML.trim()});
   const a=document.activeElement;const typing=a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&a.id!=='gq';const qa=[...document.querySelectorAll('input[id^="qa_"],textarea[id^="qa_"]')].some(e=>e.type!=='date'&&e.value.trim());return m||typing||qa||!!document.querySelector('#lg_e')};
-const sig=async()=>{try{const r=await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'});const t=await r.text();let h=0;for(let i=0;i<t.length;i+=7)h=(h*31+t.charCodeAt(i))|0;return t.length+':'+h}catch(e){return null}};
-const tick=async()=>{const s=await sig();if(s){if(base===null)base=s;else if(s!==base)want=true}
+const fresh=async()=>{try{const r=await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'});if(!r.ok)return null;const t=await r.text();return t.includes('</html>')?t:null}catch(e){return null}};
+const tick=async()=>{const t=await fresh();if(t&&ME&&!t.includes(ME))want=true;
   if(Date.now()-T0>EVERY)want=true;if(want&&!busy())location.reload()};
 setTimeout(tick,60e3);setInterval(tick,10*60e3);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)tick()});})();
