@@ -2572,7 +2572,7 @@ async function qSave(quiet){
   const id=q.id||newId('quotes');
   const data={...q,id:undefined,items,total:c.total,firstSum:c.first,pct:c.pct,payEmpty:String((q.payMode==='sum'?q.first:q.pct)??'').trim()==='',num:q.num,manager:q.manager||meDef(),updatedAt:Date.now()};
   delete data.id;delete data._m;delete data._u;
-  const prev=q.id?byId(S.quotes,q.id):null,owner=(prev&&prev._u)||myUid;
+  const prev=q.id?byId(S.quotes,q.id):null,owner=(prev&&prev._u)||(isAcct()&&uidOfMgr(data.manager))||myUid; /* бухгалтер заводит заявку сразу в кабинет выбранного менеджера */
   if(!qCanApprove()&&(data.status==='approved'||data.status==='rejected')&&(!prev||prev.status!==data.status)){data.status=prev?prev.status:'sent';const e=$('#q_status');if(e)e.value=data.status;toast('Согласовать или отклонить заявку может только директор')}
   if(data.status==='sent'&&(!prev||prev.status!=='sent')){data.sentAt=Date.now();delete data.rejectNote}
   if(qCanApprove()&&(data.status==='approved'||data.status==='rejected')&&(!prev||prev.status!==data.status)){data.decidedAt=Date.now();data.decidedBy=qDecider();if(data.status==='approved')data.rejectNote=''}
