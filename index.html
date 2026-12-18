@@ -580,7 +580,7 @@ const TYPES=['Выезд','Звонок','WhatsApp','Встреча в офис�
 const IN_CALL='Звонок от клиента';
 /* роли и доступы: по умолчанию — как настроено раньше; владелец меняет их в «Данные → Роли и доступы» (settings/org.roles) */
 const ROLE_DEF={lite:['u_usmanov'],agro:['u_bayalin'],acct:['u_sirotina'],inCall:['u_N1mRRDMzV2FoeLW9ulv_1g'],qApprove:['u_myakisheva','u_hgT9ICEs5lsbeakc9Uzojg'],qNag:['u_myakisheva'],map:['u_hgT9ICEs5lsbeakc9Uzojg'],scheme:['u_hgT9ICEs5lsbeakc9Uzojg'],gps:['u_hgT9ICEs5lsbeakc9Uzojg','u_myakisheva'],stop:['u_DwxWJgsbFM85c9jjFs1SdQ','u_wN8aim6j7HDRRNVqEUd3PQ','u_39IVrASp4NjfURShmDb1eQ']};
-const ROLE_L=[['lite','Только журнал, охват и каталог (без сводки, KPI, сделок, агронома и плана продаж)'],['agro','Агроном (свой журнал выездов + каталог)'],['acct','Бухгалтер (сделки, остатки)'],['inCall','«Звонок от клиента» в журнале'],['qApprove','Согласует заявки на КП'],['qNag','Уведомление о КП до согласования'],['map','Карта хозяйств (бета)'],['scheme','Подбор схемы защиты (бета)'],['gps','Видит GPS-выезды'],['stop','Видит стоп-цены прайса (администраторы видят всегда)']];
+const ROLE_L=[['lite','Только журнал, охват и каталог (без сводки, KPI, сделок, агронома и плана продаж)'],['agro','Агроном (свой журнал выездов + каталог)'],['acct','Бухгалтер (сделки и заявки на КП всех менеджеров — просмотр и правка, остатки)'],['inCall','«Звонок от клиента» в журнале'],['qApprove','Согласует заявки на КП'],['qNag','Уведомление о КП до согласования'],['map','Карта хозяйств (бета)'],['scheme','Подбор схемы защиты (бета)'],['gps','Видит GPS-выезды'],['stop','Видит стоп-цены прайса (администраторы видят всегда)']];
 const ROLE=k=>{const r=(typeof ORG==='function'&&ORG().roles)||null;return r&&Array.isArray(r[k])?r[k]:ROLE_DEF[k]};
 let PNAMES={};
 const typesFor=cur=>{const t=TYPES.slice();if(ROLE('inCall').includes(myUid))t.splice(2,0,IN_CALL);if(cur&&!t.includes(cur))t.splice(2,0,cur);return t};
@@ -2572,7 +2572,7 @@ async function qSave(quiet){
   const id=q.id||newId('quotes');
   const data={...q,id:undefined,items,total:c.total,firstSum:c.first,pct:c.pct,payEmpty:String((q.payMode==='sum'?q.first:q.pct)??'').trim()==='',num:q.num,manager:q.manager||meDef(),updatedAt:Date.now()};
   delete data.id;delete data._m;delete data._u;
-  const prev=q.id?byId(S.quotes,q.id):null,owner=(prev&&prev._u)||myUid;
+  const prev=q.id?byId(S.quotes,q.id):null,owner=(prev&&prev._u)||(isAcct()&&uidOfMgr(data.manager))||myUid; /* бухгалтер заводит заявку сразу в кабинет выбранного менеджера */
   if(!qCanApprove()&&(data.status==='approved'||data.status==='rejected')&&(!prev||prev.status!==data.status)){data.status=prev?prev.status:'sent';const e=$('#q_status');if(e)e.value=data.status;toast('Согласовать или отклонить заявку может только директор')}
   if(data.status==='sent'&&(!prev||prev.status!=='sent')){data.sentAt=Date.now();delete data.rejectNote}
   if(qCanApprove()&&(data.status==='approved'||data.status==='rejected')&&(!prev||prev.status!==data.status)){data.decidedAt=Date.now();data.decidedBy=qDecider();if(data.status==='approved')data.rejectNote=''}
