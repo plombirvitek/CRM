@@ -2270,14 +2270,38 @@ function syncDistrictStats(id){
   },1200);
 }
 
+/* заявки на КП в воронке: черновик и «у шефа» — в «Переговорах», согласованная — в «КП отправлено».
+   Когда по заявке заводят сделку (кнопки на карточке), заявка из воронки уходит, дальше идёт сделка. */
+const QDEAL=new Set(); /* заявки, по которым только что завели сделку (пока база не вернула её) */
+function qBoardStage(q){
+  if(!q||q.status==='rejected'||QDEAL.has(q.id)||S.deals.some(d=>d.quoteId===q.id))return null;
+  return q.status==='approved'?'offer':'talks';
+}
+function qCard(q){
+  const st=q.status==='approved'?'<span class="chip good">КП согласовано</span>':q.status==='sent'?'<span class="chip warn">ждёт согласования</span>':'<span class="chip">черновик КП</span>';
+  const items=(q.items||[]).filter(i=>i.name).map(i=>i.name+(nf(i.qty)?' — '+nf(i.qty)+' '+(i.unit||''):'')).join('; ');
+  const ok=q.status==='approved';
+  return `<div class="card" data-act="q-edit" data-id="${q.id}" style="border-style:dashed"><div class="spread" style="gap:6px"><div class="nm">Заявка на КП № ${esc(q.num||'')}</div>${st}</div><div class="muted">${esc(q.client||'Без контрагента')}</div><div class="num">${money(q.total)}</div>${items?`<div class="muted" style="font-size:12px">${esc(items)}</div>`:''}<div class="muted" style="font-size:12px">${q.prepayDate?'предоплата до '+fdate(q.prepayDate)+' · ':''}${q.finalDate?'расчёт до '+fdate(q.finalDate)+' · ':''}${esc(q.manager||'')}</div>
+  ${ok?`<div class="mv"><span><button class="btn sm" data-act="deal-from-q" data-id="${q.id}" data-arg="lost" aria-label="В потерянные" title="Клиент отказался — в «Потеряно»">✕</button></span><span><button class="btn sm" data-act="deal-from-q" data-id="${q.id}" data-arg="contract" aria-label="Дальше" title="Заключаем договор — завести сделку">›</button></span></div>`:''}</div>`;
+}
+/* сделка из согласованной заявки: переносит клиента, препараты, сумму, предоплату и сроки */
+async function qToDeal(id,stage){
+  const q=byId(S.quotes,id);if(!q||QDEAL.has(id))return;QDEAL.add(id);
+  const c=qCalc(q),items=(q.items||[]).filter(i=>i.name).map(i=>({name:i.name,qty:nf(i.qty),unit:i.unit||'л',price:nf(i.price)}));
+  const d={title:'КП № '+(q.num||''),client:q.client||'',items,products:itemsText(items),amount:Math.round(c.total||q.total||0),prepay:Math.round(c.first||0),prepayDate:q.prepayDate||'',close:q.finalDate||'',
+    manager:q.manager||'',region:regionOfClient(q.client)||'',stage,quoteId:q.id,createdAt:Date.now(),note:''};
+  if(dContracted(d))d.contractDate=todayStr();
+  const ok=await put('deals',newId('deals'),d);
+  if(!ok)QDEAL.delete(id);else{toast(stage==='lost'?'Заявка № '+(q.num||'')+' — в «Потеряно»':'По заявке № '+(q.num||'')+' заведена сделка');render()}
+}
 function vDeals(){
   const mg=managers();
-  const ds=S.deals.filter(d=>!dealMgr||d.manager===dealMgr);
+  const ds=S.deals.filter(d=>!dealMgr||d.manager===dealMgr),qs=S.quotes.filter(q=>!dealMgr||q.manager===dealMgr);
   const head=`<div class="spread"><div class="row"><label class="muted" for="sel-mgr">Менеджер</label><select id="sel-mgr"><option value="">Все</option>${mg.map(m=>`<option${m===dealMgr?' selected':''}>${esc(m)}</option>`).join('')}</select></div><span class="row"><button class="btn" data-act="q-list">Заявки на КП</button><button class="btn pri" data-act="new-deal">+ Сделка</button></span></div>`;
-  if(!S.deals.length)return head+empty('Сделок пока нет. Каждая сделка проходит этапы от лида до оплаты.',`<button class="btn pri" data-act="new-deal">+ Сделка</button>`);
+  if(!S.deals.length&&!S.quotes.some(qBoardStage))return head+empty('Сделок пока нет. Каждая сделка проходит этапы от лида до оплаты.',`<button class="btn pri" data-act="new-deal">+ Сделка</button>`);
   return head+`<div class="board">${STAGES.map((s,i)=>{
-    const a=ds.filter(d=>d.stage===s.id).sort((x,y)=>(x.close||'9')<(y.close||'9')?-1:1),tot=a.reduce((n,d)=>n+(+d.amount||0),0);
-    return `<section class="col"><header><b>${s.name}</b><span class="num muted" style="font-size:11px">${a.length} · ${short(tot)}</span></header>${a.map(d=>{
+    const a=ds.filter(d=>d.stage===s.id).sort((x,y)=>(x.close||'9')<(y.close||'9')?-1:1),qa=qs.filter(q=>qBoardStage(q)===s.id),tot=a.reduce((n,d)=>n+(+d.amount||0),0)+qa.reduce((n,q)=>n+(+q.total||0),0);
+    return `<section class="col"><header><b>${s.name}</b><span class="num muted" style="font-size:11px">${a.length+qa.length} · ${short(tot)}</span></header>${qa.map(qCard).join('')}${a.map(d=>{
       const prev=s.id==='lost'?'talks':(i>0?STAGES[i-1].id:null),next=s.id==='lost'?null:(STAGES[i+1]&&STAGES[i+1].id!=='lost'?STAGES[i+1].id:null);
       return `<div class="card" data-act="edit-deal" data-id="${d.id}"><div class="nm">${esc(d.title)}</div><div class="muted">${esc(d.client||'Без клиента')}</div><div class="num">${money(d.amount)}</div>${d.prepay?`<div class="muted" style="font-size:12px">предоплата ${money(d.prepay)}${d.amount?' ('+Math.round(d.prepay/d.amount*100)+'%)':''}</div>`:''}${d.products?`<div class="muted" style="font-size:12px">${esc(d.products)}</div>`:''}<div class="muted" style="font-size:12px">${d.prepayDate?'предоплата до '+fdate(d.prepayDate)+' · ':''}${d.close?'расчёт до '+fdate(d.close)+' · ':''}${esc(d.manager||'')}</div>
       <div class="mv"><span>${prev?`<button class="btn sm" data-act="move" data-id="${d.id}" data-arg="${prev}" aria-label="Назад">${s.id==='lost'?'Вернуть':'‹'}</button>`:''}</span><span>${next?`<button class="btn sm" data-act="move" data-id="${d.id}" data-arg="${next}" aria-label="Дальше">›</button>`:''}</span></div></div>`}).join('')||'<div class="muted" style="font-size:12px">—</div>'}</section>`}).join('')}</div>`;
@@ -4004,6 +4028,7 @@ document.addEventListener('click',async e=>{
   else if(a&&a.startsWith('q-'))qAct(a,id,arg);
   else if(a==='new-deal')dealForm();
   else if(a==='edit-deal')dealForm(id);
+  else if(a==='deal-from-q')await qToDeal(id,arg);
   else if(a==='stage-scan'){if(!farmIdx){toast('Индекс охвата ещё загружается');loadFarmIdx();return}stPlan=stageScan();render();return}
   else if(a==='stage-apply'){await stageApply();return}
   else if(a==='dup-clean')dupClean();
