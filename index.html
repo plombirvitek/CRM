@@ -2270,14 +2270,57 @@ function syncDistrictStats(id){
   },1200);
 }
 
+/* заявки на КП в воронке: черновик и «у шефа» — в «Переговорах», согласованная — в «КП отправлено».
+   Когда по заявке заводят сделку (кнопки на карточке), заявка из воронки уходит, дальше идёт сделка. */
+/* Сделка и заявка на КП — одна запись: всё заносится в окне заявки. Для отчётов и плана рядом хранится
+   копия-сделка (id «kp_<id заявки>», поле quoteId), её обновляет только заявка. Этап: черновик и «у шефа» —
+   «Переговоры», согласована — «КП отправлено», дальше — поле «Этап сделки» в заявке (или стрелки на карточке). */
+const qDealOf=q=>q&&S.deals.find(d=>d.quoteId===q.id);
+const qAutoStage=q=>q.status==='approved'?'offer':'talks';
+const qStageOf=q=>q.dealStage||qAutoStage(q);
+function qBoardStage(q){
+  if(!q||q.status==='rejected'&&!q.dealStage||qDealOf(q))return null;
+  return qStageOf(q);
+}
+function qCard(q,stage){
+  const st=stage!=='talks'&&stage!=='offer'?'':q.status==='approved'?'<span class="chip good">согласовано</span>':q.status==='sent'?'<span class="chip warn">ждёт согласования</span>':q.status==='rejected'?'<span class="chip bad">отклонено</span>':'<span class="chip">черновик</span>';
+  const items=(q.items||[]).filter(i=>i.name).map(i=>i.name+(nf(i.qty)?' — '+nf(i.qty)+' '+(i.unit||''):'')).join('; ');
+  const i=STAGES.findIndex(x=>x.id===stage),nx=stage==='lost'?null:(STAGES[i+1]&&STAGES[i+1].id!=='lost'?STAGES[i+1].id:null);
+  const canMv=q.status==='approved'||q.dealStage; /* дальше «КП отправлено» — только после согласования */
+  const prev=stage==='lost'?(q.status==='approved'?'offer':'talks'):(stage==='talks'||stage==='offer'?null:STAGES[i-1].id);
+  return `<div class="card" data-act="q-edit" data-id="${q.id}"><div class="spread" style="gap:6px"><div class="nm">КП № ${esc(q.num||'')}</div>${st}</div><div class="muted">${esc(q.client||'Без клиента')}</div><div class="num">${money(q.total)}</div>${items?`<div class="muted" style="font-size:12px">${esc(items)}</div>`:''}<div class="muted" style="font-size:12px">${q.prepayDate?'предоплата до '+fdate(q.prepayDate)+' · ':''}${q.finalDate?'расчёт до '+fdate(q.finalDate)+' · ':''}${esc(q.manager||'')}</div>
+  ${canMv?`<div class="mv"><span>${prev?`<button class="btn sm" data-act="kp-stage" data-id="${q.id}" data-arg="${prev}" aria-label="Назад">${stage==='lost'?'Вернуть':'‹'}</button>`:(stage==='offer'?`<button class="btn sm" data-act="kp-stage" data-id="${q.id}" data-arg="lost" title="Клиент отказался — в «Потеряно»">✕</button>`:'')}</span><span>${nx&&nx!=='offer'?`<button class="btn sm" data-act="kp-stage" data-id="${q.id}" data-arg="${nx}" aria-label="Дальше">›</button>`:''}</span></div>`:''}</div>`;
+}
+/* копия-сделка по заявке: создаётся, когда заявка ушла дальше «КП отправлено», потом обновляется при каждом сохранении */
+async function qSyncDeal(q,owner){
+  const ex=qDealOf(q);if(!ex&&!q.dealStage)return true;
+  const c=qCalc(q),items=(q.items||[]).filter(i=>i.name).map(i=>({name:i.name,qty:nf(i.qty),unit:i.unit||'л',price:nf(i.price)}));
+  const d={...(ex?noId(ex):{createdAt:Date.now(),note:''}),title:'КП № '+(q.num||''),client:q.client||'',items,products:itemsText(items),amount:Math.round(c.total||q.total||0),prepay:Math.round(c.first||0),
+    prepayDate:q.prepayDate||'',close:q.finalDate||'',manager:q.manager||'',region:(ex&&ex.region)||regionOfClient(q.client)||'',stage:qStageOf(q),quoteId:q.id,contractDate:q.contractDate||'',shipDate:q.shipDate||''};
+  if(dContracted(d)&&!d.contractDate)d.contractDate=todayStr();
+  if(dShipped(d)&&!d.shipDate)d.shipDate=todayStr();
+  const ok=await putAt((ex&&ex._u)||owner||q._u||myUid,'deals',ex?ex.id:'kp_'+q.id,d);
+  if(ok){const loc=ex||{id:'kp_'+q.id,_u:(ex&&ex._u)||owner||q._u||myUid};Object.assign(loc,d);if(!ex)S.deals.push(loc)}
+  return ok;
+}
+/* стрелки на карточке: меняют «Этап сделки» в самой заявке */
+async function qSetStage(id,stage){
+  const q=byId(S.quotes,id);if(!q)return;
+  const ds=(stage==='talks'||stage==='offer')?'':stage,patch={dealStage:ds,updatedAt:Date.now()};
+  if(dContracted({stage})&&!q.contractDate)patch.contractDate=todayStr();
+  if(dShipped({stage})&&!q.shipDate)patch.shipDate=todayStr();
+  try{await db.collection('mgr/'+(q._u||myUid)+'/quotes').doc(id).update(patch)}catch(e){toast('Не удалось сохранить: '+((e&&e.code)||'ошибка'));return}
+  Object.assign(q,patch);for(const arr of Object.values(store.quotes||{}))(arr||[]).forEach(x=>{if(x.id===id)Object.assign(x,patch)});
+  await qSyncDeal(q,q._u);render();
+}
 function vDeals(){
   const mg=managers();
-  const ds=S.deals.filter(d=>!dealMgr||d.manager===dealMgr);
-  const head=`<div class="spread"><div class="row"><label class="muted" for="sel-mgr">Менеджер</label><select id="sel-mgr"><option value="">Все</option>${mg.map(m=>`<option${m===dealMgr?' selected':''}>${esc(m)}</option>`).join('')}</select></div><span class="row"><button class="btn" data-act="q-list">Заявки на КП</button><button class="btn pri" data-act="new-deal">+ Сделка</button></span></div>`;
-  if(!S.deals.length)return head+empty('Сделок пока нет. Каждая сделка проходит этапы от лида до оплаты.',`<button class="btn pri" data-act="new-deal">+ Сделка</button>`);
+  const ds=S.deals.filter(d=>!dealMgr||d.manager===dealMgr),qs=S.quotes.filter(q=>!dealMgr||q.manager===dealMgr);
+  const head=`<div class="spread"><div class="row"><label class="muted" for="sel-mgr">Менеджер</label><select id="sel-mgr"><option value="">Все</option>${mg.map(m=>`<option${m===dealMgr?' selected':''}>${esc(m)}</option>`).join('')}</select></div><span class="row"><button class="btn" data-act="q-list">Все заявки на КП</button><button class="btn pri" data-act="q-new">+ Сделка (заявка на КП)</button></span></div>`;
+  if(!S.deals.length&&!S.quotes.some(qBoardStage))return head+empty('Сделок пока нет. Сделка начинается с заявки на КП и проходит этапы до оплаты.',`<button class="btn pri" data-act="q-new">+ Сделка (заявка на КП)</button>`);
   return head+`<div class="board">${STAGES.map((s,i)=>{
-    const a=ds.filter(d=>d.stage===s.id).sort((x,y)=>(x.close||'9')<(y.close||'9')?-1:1),tot=a.reduce((n,d)=>n+(+d.amount||0),0);
-    return `<section class="col"><header><b>${s.name}</b><span class="num muted" style="font-size:11px">${a.length} · ${short(tot)}</span></header>${a.map(d=>{
+    const a=ds.filter(d=>d.stage===s.id).sort((x,y)=>(x.close||'9')<(y.close||'9')?-1:1),qa=qs.filter(q=>qBoardStage(q)===s.id),tot=a.reduce((n,d)=>n+(+d.amount||0),0)+qa.reduce((n,q)=>n+(+q.total||0),0);
+    return `<section class="col"><header><b>${s.name}</b><span class="num muted" style="font-size:11px">${a.length+qa.length} · ${short(tot)}</span></header>${qa.map(q=>qCard(q,s.id)).join('')}${a.map(d=>{const lq=d.quoteId&&byId(S.quotes,d.quoteId);if(lq)return qCard(lq,s.id);
       const prev=s.id==='lost'?'talks':(i>0?STAGES[i-1].id:null),next=s.id==='lost'?null:(STAGES[i+1]&&STAGES[i+1].id!=='lost'?STAGES[i+1].id:null);
       return `<div class="card" data-act="edit-deal" data-id="${d.id}"><div class="nm">${esc(d.title)}</div><div class="muted">${esc(d.client||'Без клиента')}</div><div class="num">${money(d.amount)}</div>${d.prepay?`<div class="muted" style="font-size:12px">предоплата ${money(d.prepay)}${d.amount?' ('+Math.round(d.prepay/d.amount*100)+'%)':''}</div>`:''}${d.products?`<div class="muted" style="font-size:12px">${esc(d.products)}</div>`:''}<div class="muted" style="font-size:12px">${d.prepayDate?'предоплата до '+fdate(d.prepayDate)+' · ':''}${d.close?'расчёт до '+fdate(d.close)+' · ':''}${esc(d.manager||'')}</div>
       <div class="mv"><span>${prev?`<button class="btn sm" data-act="move" data-id="${d.id}" data-arg="${prev}" aria-label="Назад">${s.id==='lost'?'Вернуть':'‹'}</button>`:''}</span><span>${next?`<button class="btn sm" data-act="move" data-id="${d.id}" data-arg="${next}" aria-label="Дальше">›</button>`:''}</span></div></div>`}).join('')||'<div class="muted" style="font-size:12px">—</div>'}</section>`}).join('')}</div>`;
@@ -2413,7 +2456,7 @@ async function qBannerPaint(){wbRemind();wbSheetsPaint();const b=$('#banner');if
 const qDecider=()=>({u_myakisheva:'Мякишева О.А.',u_hgT9ICEs5lsbeakc9Uzojg:'Виктор'})[myUid]||(myReg&&myReg.manager)||'Директор';
 async function qDecide(id,ok,note){const q=byId(S.quotes,id);if(!q)return;
   const patch={status:ok?'approved':'rejected',decidedAt:Date.now(),decidedBy:qDecider(),rejectNote:ok?'':(note||'')};
-  try{await db.collection('mgr/'+q._u+'/quotes').doc(id).update(patch);Object.assign(q,patch);for(const arr of Object.values(store.quotes||{}))(arr||[]).forEach(x=>{if(x.id===id)Object.assign(x,patch)});qBannerPaint();toast(ok?'Заявка № '+(q.num||'')+' согласована':'Заявка № '+(q.num||'')+' отклонена');render()}catch(e){toast('Не удалось сохранить решение: '+((e&&e.code)||'ошибка'))}}
+  try{await db.collection('mgr/'+q._u+'/quotes').doc(id).update(patch);Object.assign(q,patch);for(const arr of Object.values(store.quotes||{}))(arr||[]).forEach(x=>{if(x.id===id)Object.assign(x,patch)});qSyncDeal(q,q._u);qBannerPaint();toast(ok?'Заявка № '+(q.num||'')+' согласована':'Заявка № '+(q.num||'')+' отклонена');render()}catch(e){toast('Не удалось сохранить решение: '+((e&&e.code)||'ошибка'))}}
 /* ---- список и редактор ---- */
 function qList(){
   const L=S.quotes.slice().sort((a,b)=>(b.createdAt||0)-(a.createdAt||0));
@@ -2466,6 +2509,12 @@ function qEdit(id,pre){
    <label class="fld"><span>Срок окончательного расчёта</span><input id="q_finalDate" type="date"></label>
   </div>
   <div class="muted" id="q-payinfo" style="margin:4px 0 8px"></div>
+  <div style="font-weight:600;margin-bottom:4px">Сделка</div>
+  <div class="f">
+   <label class="fld"><span>Этап сделки</span><select id="q_dealStage"><option value="">По заявке: черновик и у шефа — «Переговоры», согласована — «КП отправлено»</option>${STAGES.filter(x=>['contract','ship','paid','lost'].includes(x.id)).map(x=>`<option value="${x.id}">${x.name}</option>`).join('')}</select></label>
+   <label class="fld"><span>Дата договора</span><input id="q_contractDate" type="date"></label>
+   <label class="fld"><span>Дата отгрузки</span><input id="q_shipDate" type="date"></label>
+  </div>
   <div class="f"><label class="fld"><span>Получение товара</span><select id="q_ship"><option value="pickup">Самовывоз со склада</option><option value="delivery">Доставка</option></select></label><label class="fld"><span>Адрес доставки (если доставка)</span><input id="q_shipAddr" placeholder="область, район, село"></label></div>
   <label class="fld wide"><span>Наименование покупателя для заявки и КП (как в реквизитах; если пусто — берётся контрагент)</span><input id="q_buyer" placeholder="ТОО «Содружество-2»"></label>
   <label class="fld wide"><span>Реквизиты покупателя</span><textarea id="q_requisites" rows="5" placeholder="Наименование, БИН/ИИН, адрес, банк, ИИК, БИК, контакты…"></textarea></label>
@@ -2479,7 +2528,7 @@ function qEdit(id,pre){
   <div class="muted" id="q-msg" style="font-size:12px;margin-top:6px"></div></div>`;
   m.hidden=false;
   const set=(k,v)=>{const e=$('#q_'+k);if(e)e.value=v==null?'':v};
-  ['dept','manager','date','status','client','buyer','payMode','prepayDate','finalDate','requisites','note','kpDate','delivery','c1','c2','c3','c4','ship','shipAddr','ptype'].forEach(k=>set(k,QW[k]));if($('#q_ptype')&&!$('#q_ptype').value)$('#q_ptype').value='farm';
+  ['dept','manager','date','status','client','buyer','payMode','prepayDate','finalDate','requisites','note','kpDate','delivery','c1','c2','c3','c4','ship','shipAddr','ptype','dealStage','contractDate','shipDate'].forEach(k=>set(k,QW[k]));if($('#q_ptype')&&!$('#q_ptype').value)$('#q_ptype').value='farm';
   set('payv',QW.payMode==='sum'?QW.first:QW.pct);if(!$('#q_ship').value)$('#q_ship').value='pickup';$('#q_numv').textContent=QW.num||'';
   if(!qCanApprove()){const so=$('#q_status');if(so)so.disabled=true}
   if(QW.status==='rejected'&&QW.rejectNote){const mm=$('#q-msg');if(mm)mm.textContent='Отклонена: '+QW.rejectNote}
@@ -2511,7 +2560,7 @@ function qRows(){
 function qRead(){
   const q=QW;
   q.items=[...document.querySelectorAll('#q-rows .qrow')].map(r=>{const o={};r.querySelectorAll('[data-k]').forEach(e=>o[e.dataset.k]=e.value);return o});
-  ['dept','manager','date','status','client','buyer','payMode','prepayDate','finalDate','requisites','note','kpDate','delivery','c1','c2','c3','c4','ship','shipAddr','ptype'].forEach(k=>{const e=$('#q_'+k);if(e)q[k]=e.value});
+  ['dept','manager','date','status','client','buyer','payMode','prepayDate','finalDate','requisites','note','kpDate','delivery','c1','c2','c3','c4','ship','shipAddr','ptype','dealStage','contractDate','shipDate'].forEach(k=>{const e=$('#q_'+k);if(e)q[k]=e.value});
   const v=$('#q_payv').value;if(q.payMode==='sum'){q.first=v;q.pct=''}else{q.pct=v;q.first=''}
   return q;
 }
@@ -2576,8 +2625,11 @@ async function qSave(quiet){
   if(!qCanApprove()&&(data.status==='approved'||data.status==='rejected')&&(!prev||prev.status!==data.status)){data.status=prev?prev.status:'sent';const e=$('#q_status');if(e)e.value=data.status;toast('Согласовать или отклонить заявку может только директор')}
   if(data.status==='sent'&&(!prev||prev.status!=='sent')){data.sentAt=Date.now();delete data.rejectNote}
   if(qCanApprove()&&(data.status==='approved'||data.status==='rejected')&&(!prev||prev.status!==data.status)){data.decidedAt=Date.now();data.decidedBy=qDecider();if(data.status==='approved')data.rejectNote=''}
+  if(dContracted({stage:data.dealStage})&&!data.contractDate){data.contractDate=todayStr();const e=$('#q_contractDate');if(e)e.value=data.contractDate}
+  if(dShipped({stage:data.dealStage})&&!data.shipDate){data.shipDate=todayStr();const e=$('#q_shipDate');if(e)e.value=data.shipDate}
   const ok=owner===myUid?await put('quotes',id,data):await putAt(owner,'quotes',id,data);
-  if(ok){QW.id=id;if(!quiet)$('#q-msg').textContent='Сохранено.'}
+  if(ok){QW.id=id;if(!quiet)$('#q-msg').textContent='Сохранено.';
+    await qSyncDeal({...data,id},owner);if(tab==='deals')render()}
   return ok;
 }
 /* ---------- договор поставки и приложение из заявки на КП ---------- */
@@ -2743,7 +2795,7 @@ async function qAct(a,id,arg){
   else if(a==='q-prpick'){const r=document.querySelectorAll('#q-rows .qrow')[+arg],pe=r&&r.querySelector('[data-k=price]');document.querySelectorAll('.qpm').forEach(x=>x.remove());if(pe){if(id)pe.value=id;else{pe.select();pe.focus()}qUpd()}}
   else if(a==='q-prfill'){const q=qRead(),t=q.ptype||'farm',pct=qPct();let n=0;document.querySelectorAll('#q-rows .qrow').forEach((r,i)=>{const v=prPrice(q.items[i]&&q.items[i].name,t,pct);if(v){r.querySelector('[data-k=price]').value=v;n++}});qUpd();toast(n?'Цены прайса подставлены: '+n:'В строках нет препаратов из прайса')}
   else if(a==='q-stopask'){QW.stopAsk=1;const e=$('#q_status');if(e)e.value='sent';if(await qSave(true)){toast('Заявка отправлена директору на согласование стоп-цены');qUpd()}}
-  else if(a==='q-del'){const b=document.querySelector('[data-act=q-del]');if(b&&!b.dataset.sure){b.dataset.sure=1;b.textContent='Точно удалить?';return}if(QW&&QW.id){await del('quotes',QW.id);QW=null;qList()}}
+  else if(a==='q-del'){const b=document.querySelector('[data-act=q-del]');if(b&&!b.dataset.sure){b.dataset.sure=1;b.textContent='Точно удалить?';return}if(QW&&QW.id){const ld=qDealOf({id:QW.id});await del('quotes',QW.id);if(ld)await del('deals',ld.id);QW=null;qList()}}
   else if(a==='q-pickcl'){const L=$('#q-cl'),x=L&&L._r&&L._r[+arg];if(x){$('#q_client').value=x[0];L.hidden=true;qUpd()}}
   else if(a==='q-prev')qPreview(arg);
   else if(a==='q-dog')qDog();
@@ -4004,6 +4056,7 @@ document.addEventListener('click',async e=>{
   else if(a&&a.startsWith('q-'))qAct(a,id,arg);
   else if(a==='new-deal')dealForm();
   else if(a==='edit-deal')dealForm(id);
+  else if(a==='kp-stage')await qSetStage(id,arg);
   else if(a==='stage-scan'){if(!farmIdx){toast('Индекс охвата ещё загружается');loadFarmIdx();return}stPlan=stageScan();render();return}
   else if(a==='stage-apply'){await stageApply();return}
   else if(a==='dup-clean')dupClean();
