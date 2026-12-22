@@ -99,7 +99,9 @@ const downloads={async save({filename,data}){if(!(data instanceof Blob)){const x
 window.claude={use:async n=>{if(n==='db'){await ensureLogin();return db}if(n==='user'){await ensureLogin();return user}if(n==='downloads')return downloads;return null}};
 window.__sbLogout=()=>{lsSet(SK,null);location.reload()};
 window.__sbCatalog=async()=>{await ensureLogin();const r=await rest('docs?coll=eq.catalog&select=id,data');const a=await r.json();return a.map(x=>({id:x.id,...(x.data||{})}))};
-window.__sbPrice=async y=>{await ensureLogin();const g=async c=>{const r=await rest('docs?coll=eq.'+c+'&id=eq.'+encodeURIComponent(y)+'&select=data');const a=await r.json();return Array.isArray(a)&&a.length?a[0].data:null};const d=await g('price');if(d){const st=await g('price_stop');d._stop=(st&&st.stop)||{}}return d};
+window.__sbPrice=async y=>{await ensureLogin();const g=async c=>{const r=await rest('docs?coll=eq.'+c+'&id=eq.'+encodeURIComponent(y)+'&select=data');const a=await r.json();return Array.isArray(a)&&a.length?a[0].data:null};const d=await g('price');if(d){const st=await g('price_stop');d._stop=(st&&st.stop)||{};return d}
+/* прайс закрыт для сотрудника: берём только список препаратов, без цен */
+const r=await rest('rpc/plan_price_items',{method:'POST',body:{y}});const a=await r.json();return Array.isArray(a)?{items:a}:null};
 window.__sbDeals=async()=>{await ensureLogin();const r=await rest('docs?coll=like.mgr/*/deals&select=data');const a=await r.json();return a.map(x=>x.data||{})};
 })();
 </script>
@@ -169,6 +171,9 @@ tr.grp td{color:var(--gc,var(--accent));box-shadow:inset 4px 0 0 var(--gc,var(--
 .gdot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px}
 form.add{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;align-items:end;margin-top:12px}
 form.add label{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--muted)}
+dialog.addd{width:min(520px,calc(100vw - 24px));border:1px solid var(--line);border-radius:12px;padding:18px;background:var(--surface);color:var(--ink)}dialog.addd::backdrop{background:#0006}
+dialog.addd h2{margin-bottom:4px}dialog.addd form.add{grid-template-columns:1fr 1fr}dialog.addd .w{grid-column:1/-1}
+tr.hl td{background:var(--accent-soft)!important}
 .save{font-size:12px;color:var(--muted)}
 #pdfroot{position:absolute;left:-20000px;top:0}
 .pg{width:1123px;height:794px;background:#fff;color:#262127;padding:36px 44px;font:13px/1.4 "Onest",sans-serif;position:relative;overflow:hidden;font-variant-numeric:tabular-nums}
@@ -200,6 +205,7 @@ form.add label{display:flex;flex-direction:column;gap:3px;font-size:12px;color:v
 <nav class="tabs" id="tabs" role="tablist"></nav>
 <main id="view"></main>
 </div>
+<dialog class="addd" id="addd" aria-labelledby="adddh"><h2 id="adddh">Новый препарат в плане</h2><p class="sub" style="margin:0">Появится в плане у всех областей и менеджеров.</p><form class="add" id="addp"></form></dialog>
 <div id="toast" hidden></div>
 <div id="pdfroot" aria-hidden="true"></div>
 <script>
@@ -251,7 +257,7 @@ async function loadDbCat(){try{if(window.__sbCatalog){const a=await window.__sbC
    Позиции прайса, которых нет в каталоге и в списке ниже, добавляются в план сами. */
 let PRICE={},PRX=[];
 async function loadPrice(){try{if(!window.__sbPrice)return;const d=await window.__sbPrice(season);PRICE={};PRX=[];if(d&&Array.isArray(d.items))for(const it of d.items){const v=+(d._stop||{})[it.k]||+it.rec||+it.dealer||0;/* план считаем по стоп-цене при 100% предоплате */const ks=it.keys||[it.k];ks.forEach(k=>{if(v)PRICE[k]=v});PRX.push(it)}buildCat();render()}catch(e){}}
-function buildCat(){const pr=k=>(EXT.prices||{})[k]||PRICE[k]||null;CAT=catSrc().map(c=>({id:c.k,name:c.name,group:c.group,ai:c.ai,unit:c.unit,origin:c.origin,isNew:c.new,price:pr(c.k)})).concat((EXT.extra||[]).map(x=>({...x,extra:true,price:pr(x.id)})));
+function buildCat(){const pr=k=>(EXT.prices||{})[k]||PRICE[k]||null;const org={};PRX.forEach(it=>(it.keys||[it.k]).forEach(k=>org[k]=it.org||''));CAT=catSrc().map(c=>({id:c.k,name:c.name,group:c.group,ai:c.ai,unit:c.unit,origin:c.origin||org[c.k]||'',isNew:c.new,price:pr(c.k)})).concat((EXT.extra||[]).map(x=>({...x,extra:true,price:pr(x.id)})));
  const have=new Set(CAT.map(p=>p.id));for(const it of PRX)if(!(it.keys||[it.k]).some(k=>have.has(k)))CAT.push({id:it.k,name:it.nm||it.name,group:it.grp||'Гербициды',ai:it.ai||'',unit:/г\/кг|вдг|в\.д\.г|с\.п\./i.test(it.ai||'')?'кг':'л',origin:it.org||'',extra:true,fromPrice:true,price:pr(it.k)})}
 buildCat();
 let filt={q:'',g:'',only:ls('pp_only')==='1'};
@@ -364,7 +370,7 @@ function vMatrix(){
  const tools=`<div class="spread"><div class="row"><input id="fq" type="search" placeholder="Найти препарат" value="${esc(filt.q)}" style="width:200px">
   <select id="fg"><option value="">Все группы</option>${GROUPS.map(g=>`<option${g===filt.g?' selected':''}>${g}</option>`).join('')}</select>
   <label class="row muted" style="gap:5px"><input type="checkbox" id="fo"${filt.only?' checked':''}> только с планом</label></div>
-  <span class="save" id="svst">${all?'Вся компания: только просмотр, правки в своей области':M.some(({m,r})=>canEditQ(r,m))?'Литры сохраняются сами':'Правки закрыты: план сдан на проверку или утверждён'}</span></div>`;
+  <span class="row"><span class="save" id="svst">${all?'Вся компания: только просмотр, правки в своей области':M.some(({m,r})=>canEditQ(r,m))?'Литры сохраняются сами':'Правки закрыты: план сдан на проверку или утверждён'}</span>${db&&isOwner?ADDBTN:''}</span></div>`;
  let rows='',g0='';
  const q=filt.q.trim().toLowerCase();
  for(const p of sortedCat()){
@@ -372,7 +378,7 @@ function vMatrix(){
   if(q&&!(p.name+' '+p.ai).toLowerCase().includes(q))continue;
   const tl=prodTot(p.id);if(filt.only&&!tl)continue;
   if(p.group!==g0){g0=p.group;rows+=`<tr class="grp" style="--gc:${gCol(g0)}"><td colspan="${M.length+4}">${gIco(g0)}${esc(g0)}</td></tr>`}
-  rows+=`<tr><td class="l" style="min-width:210px"><div class="pn">${esc(p.name)}${tags(p)}</div><div class="sub">${esc(p.ai)}</div></td>
+  rows+=`<tr data-row="${esc(p.id)}"><td class="l" style="min-width:210px"><div class="pn">${esc(p.name)}${tags(p)}</div><div class="sub">${esc(p.ai)}</div></td>
   <td>${price(p)?fmt(price(p)):'<span class="muted">—</span>'}<div class="sub">₸/${esc(p.unit)}</div></td>`+
   M.map(({m,r})=>{const v=lit(r,p.id,m);const dis=all||!canEditQ(r,m);return `<td><input class="q${v?'':' z'}" inputmode="numeric" data-p="${p.id}" data-m="${esc(m)}" data-r="${r}" value="${v||''}" placeholder=""${dis?' disabled':''}><div class="sub" data-c="${p.id}|${esc(m)}">${v&&price(p)?mln(v*price(p)):''}</div></td>`}).join('')+
   `<td data-t="${p.id}"><b>${tl?fmt(tl):''}</b><div class="sub">${tl&&price(p)?mln(tl*price(p)):''}</div></td></tr>`;
@@ -446,6 +452,17 @@ function vGoals(){
  return `<div class="grid2"><div style="display:grid;gap:14px">${goals}${log}</div>${seas}</div>`;
 }
 
+const ADDBTN='<button class="btn pri" data-act="addp">+ Препарат</button>';
+function openAdd(){
+ $('#addp').innerHTML=`<label class="w">Название и форма<input name="name" required maxlength="80" autocomplete="off" placeholder="Например: Тифи, в.д.г."></label>
+ <label>Группа<select name="group">${GROUPS.map(g=>`<option${g===(filt.g||'Гербициды')?' selected':''}>${g}</option>`).join('')}</select></label>
+ <label>Происхождение<select name="origin"><option value="">—</option><option>РФ</option><option>КНР</option></select></label>
+ <label>Единица<select name="unit"><option>л</option><option>кг</option></select></label>
+ <label>Цена с НДС, ₸ (видна менеджерам)<input name="price" inputmode="numeric" autocomplete="off" placeholder="можно позже"></label>
+ <label class="w">Действующее вещество<input name="ai" maxlength="160" autocomplete="off" placeholder="необязательно"></label>
+ <div class="w row" style="justify-content:flex-end"><button class="btn" type="button" data-act="addx">Отмена</button><button class="btn pri" type="submit">Добавить</button></div>`;
+ $('#addd').showModal();
+}
 function vCatalog(){
  const dis=!db||!isOwner;
  const rows=sortedCat().map(p=>`<tr><td class="l"><div class="pn">${esc(p.name)}${tags(p)}</div><div class="sub">${esc(p.ai)}</div></td>
@@ -453,14 +470,8 @@ function vCatalog(){
  <td><input class="pr" inputmode="numeric" data-price="${esc(p.id)}" value="${price(p)?fmt(price(p)):''}" placeholder="не задана"${dis?' disabled':''}></td>
  <td>${prodTot(p.id)?fmt(prodTot(p.id)):'<span class="muted">—</span>'}</td>
  <td>${p.fromPrice?'<span class="sub">из прайса</span>':p.extra&&!dis?(planUses(p.id)?'<span class="sub">есть в планах</span>':`<button class="btn sm" data-delx="${esc(p.id)}">Убрать</button>`):''}</td></tr>`).join('');
- const add=dis?'':`<details style="margin-top:10px"><summary class="muted" style="cursor:pointer">Добавить позицию вне каталога (сторонняя продукция, вариант РФ)</summary><form class="add" id="addp"><label>Название<input name="name" required placeholder="Минавит Старт"></label>
- <label>Группа<select name="group">${GROUPS.map(g=>`<option>${g}</option>`).join('')}</select></label>
- <label>Происхождение<select name="origin"><option value="">—</option><option>РФ</option><option>КНР</option></select></label>
- <label>Ед.<select name="unit"><option>л</option><option>кг</option></select></label>
- <label>Действующее вещество<input name="ai" placeholder="жидкое удобрение"></label>
- <button class="btn" type="submit">Добавить</button></form></details>`;
  const nx=CAT.filter(p=>p.extra).length;
- return `<div class="panel" style="margin-bottom:14px"><p style="margin:0">Список препаратов берётся из каталога ФМРус (${catSrc().length} позиций): названия, группы и действующие вещества те же, что на вкладке «Препараты» в CRM. Здесь задаётся только цена для плана — рекомендованная, с НДС 16%, ₸ за литр или килограмм.${nx?` Позиции с пометкой «вне каталога» перенесены из файла плана, в каталоге их нет: оставьте их или уберите, когда литры по ним обнулятся.`:''}${dis?' Цены меняет руководитель отдела.':''}</p>${add}</div>
+ return `<div class="panel" style="margin-bottom:14px"><p style="margin:0">Список препаратов берётся из каталога ФМРус (${catSrc().length} позиций): названия, группы и действующие вещества те же, что на вкладке «Препараты» в CRM. Здесь задаётся только цена для плана — рекомендованная, с НДС 16%, ₸ за литр или килограмм.${nx?` Позиции с пометкой «вне каталога» перенесены из файла плана, в каталоге их нет: оставьте их или уберите, когда литры по ним обнулятся.`:''}${dis?' Цены меняет руководитель отдела.':''}</p>${dis?'':`<div style="margin-top:10px">${ADDBTN}</div>`}</div>
  <div class="tbl"><table><thead><tr><th class="l">Препарат</th><th class="l">Группа</th><th class="l">Ед.</th><th>Цена, ₸</th><th>В плане, л/кг</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 const planUses=id=>Object.values(PLANS).some(p=>p.qty&&p.qty[id]&&Object.keys(p.qty[id]).length);
@@ -469,6 +480,8 @@ const planUses=id=>Object.values(PLANS).some(p=>p.qty&&p.qty[id]&&Object.keys(p.
 const num=s=>{const n=parseFloat(String(s).replace(/\s/g,'').replace(',','.'));return isNaN(n)||n<0?0:n};
 document.addEventListener('click',e=>{
  const t=e.target.closest('[data-tab]');if(t){tab=t.dataset.tab;ls('pp_tab',tab);render();return}
+ if(e.target.closest('[data-act="addp"]')){openAdd();return}
+ if(e.target.closest('[data-act="addx"]')){$('#addd').close();return}
  if(e.target.closest('[data-act="reloadDeals"]')){e.preventDefault();DEALS=[];dealsAt=0;render();loadDeals();return}
  const f=e.target.closest('[data-fl]');if(f){const[r,m,to]=f.dataset.fl.split('|');flowM(r,m,to);return}
  if(e.target.closest('#xls')){exportXlsx();return}
@@ -492,10 +505,23 @@ document.addEventListener('change',e=>{
 });
 document.addEventListener('submit',e=>{
  if(e.target.id!=='addp')return;e.preventDefault();
- const fd=new FormData(e.target),name=String(fd.get('name')).trim();if(!name)return;
- const origin=fd.get('origin')||'';let id='x-'+(name+(origin?'-'+origin:'')).toLowerCase().replace(/[^a-zа-яё0-9]+/gi,'-');
- if(CAT.some(p=>p.id===id)){toast('Такая позиция уже есть');return}
- EXT.extra=(EXT.extra||[]).concat({id,name:name+(origin?' ('+origin+')':''),group:fd.get('group'),unit:fd.get('unit'),origin,ai:String(fd.get('ai')||'')});buildCat();saveCat();toast('Позиция добавлена');render();
+ if(!db||!isOwner)return;
+ const fd=new FormData(e.target),origin=fd.get('origin')||'';let name=String(fd.get('name')).trim().replace(/\s+/g,' ');if(!name)return;
+ name=name.replace(/\s*\((РФ|КНР)\)$/i,'');/* происхождение показывается отдельной меткой */
+ const nk=t=>String(t).toLowerCase().replace(/ё/g,'е').replace(/[^a-zа-я0-9]+/g,'');
+ const id='x-'+(name+(origin?'-'+origin:'')).toLowerCase().replace(/[^a-zа-яё0-9]+/gi,'-').replace(/-+$/,'');
+ const dup=CAT.find(p=>p.id===id||(nk(p.name)===nk(name)&&(p.origin||'')===origin));
+ if(dup)toast('Такой препарат уже есть в плане: '+dup.name+(origin?' ('+origin+')':''));
+ else{
+  EXT.extra=(EXT.extra||[]).concat({id,name,group:fd.get('group'),unit:fd.get('unit'),origin,ai:String(fd.get('ai')||'').trim()});
+  const v=num(fd.get('price'));if(v)EXT.prices={...(EXT.prices||{}),[id]:v};
+  buildCat();saveCat();toast('Препарат добавлен: '+name+(origin?' ('+origin+')':''));
+ }
+ $('#addd').close();
+ /* показать строку: снять фильтры и прокрутить к ней */
+ const rid=dup?dup.id:id;filt.q='';filt.g='';filt.only=false;ls('pp_only','0');tab='matrix';ls('pp_tab',tab);render();
+ const tr=document.querySelector(`[data-row="${CSS.escape(rid)}"]`);
+ if(tr){tr.classList.add('hl');tr.scrollIntoView({block:'center'});const q=tr.querySelector('input.q:not(:disabled)');if(q)q.focus({preventScroll:true})}
 });
 function saveCat(){save('catalog/'+season,EXT)}
 function flowM(r,m,to){
