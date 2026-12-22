@@ -259,7 +259,11 @@ let PRICE={},PRX=[];
 async function loadPrice(){try{if(!window.__sbPrice)return;const d=await window.__sbPrice(season);PRICE={};PRX=[];if(d&&Array.isArray(d.items))for(const it of d.items){const v=+(d._stop||{})[it.k]||+it.rec||+it.dealer||0;/* план считаем по стоп-цене при 100% предоплате */const ks=it.keys||[it.k];ks.forEach(k=>{if(v)PRICE[k]=v});PRX.push(it)}buildCat();render()}catch(e){}}
 function buildCat(){const pr=k=>(EXT.prices||{})[k]||PRICE[k]||null;const org={};PRX.forEach(it=>(it.keys||[it.k]).forEach(k=>org[k]=it.org||''));CAT=catSrc().map(c=>({id:c.k,name:c.name,group:c.group,ai:c.ai,unit:c.unit,origin:c.origin||org[c.k]||'',isNew:c.new,price:pr(c.k)})).concat((EXT.extra||[]).map(x=>({...x,extra:true,price:pr(x.id)})));
  const hid=new Set(EXT.hide||[]);/* EXT.hide: препараты каталога, которых нет в плане */CAT=CAT.filter(p=>!hid.has(p.id));
- const have=new Set(CAT.map(p=>p.id));for(const it of PRX)if(!(it.keys||[it.k]).some(k=>have.has(k)))CAT.push({id:it.k,name:it.nm||it.name,group:it.grp||'Гербициды',ai:it.ai||'',unit:/г\/кг|вдг|в\.д\.г|с\.п\./i.test(it.ai||'')?'кг':'л',origin:it.org||'',extra:true,fromPrice:true,price:pr(it.k)})}
+ const have=new Set(CAT.map(p=>p.id));for(const it of PRX)if(!(it.keys||[it.k]).some(k=>have.has(k)))CAT.push({id:it.k,name:it.nm||it.name,group:it.grp||'Гербициды',ai:it.ai||'',unit:/г\/кг|вдг|в\.д\.г|с\.п\./i.test(it.ai||'')?'кг':'л',origin:it.org||'',extra:true,fromPrice:true,price:pr(it.k)});
+ /* «вне каталога» — только если в каталоге нет карточки с таким названием; другое происхождение (РФ/КНР) или фасовка («1 л») карточку не отменяют */
+ const nk=t=>String(t||'').toLowerCase().replace(/ё/g,'е').replace(/\s*\((рф|кнр)\)/g,'').replace(/\s+\d+([.,]\d+)?\s*(л|кг)$/,'').replace(/[^a-zа-я0-9]+/g,'');
+ const known=new Set();for(const c of catSrc()){known.add(nk(c.name));known.add(nk(c.k))}for(const d of DBCAT||[]){known.add(nk(d.name));(d.aliases||[]).forEach(a=>known.add(nk(a)))}
+ for(const p of CAT)if(p.extra)p.noCat=!known.has(nk(p.name))}
 buildCat();
 let filt={q:'',g:'',only:ls('pp_only')==='1'};
 const emptyPlan=()=>({status:'draft',qty:{},goals:{},goalsL:{},log:[]});
@@ -355,7 +359,7 @@ function render(){
 const gIdx=g=>{const i=GROUPS.indexOf(g);return i<0?99:i};
 const sortedCat=()=>[...CAT].sort((a,b)=>gIdx(a.group)-gIdx(b.group)||(a.extra?1:0)-(b.extra?1:0)||(CAT_ORDER[a.id]??999)-(CAT_ORDER[b.id]??999)||a.name.localeCompare(b.name,'ru'));
 const ocTag=o=>o?`<span class="oc ${o==='КНР'?'knr':'rf'}">${o}</span>`:'';
-const tags=p=>ocTag(p.origin)+(p.isNew?`<span class="oc nw">${esc(p.isNew)}</span>`:'')+(p.extra?`<span class="oc ex" title="Нет в каталоге ФМРус">вне каталога</span>`:'');
+const tags=p=>ocTag(p.origin)+(p.isNew?`<span class="oc nw">${esc(p.isNew)}</span>`:'')+(p.noCat?`<span class="oc ex" title="Нет в каталоге ФМРус">вне каталога</span>`:'');
 
 function vApprove(){
  const r=region,rg=regOf(r);if(!rg)return '';
@@ -473,8 +477,8 @@ function vCatalog(){
  <td><input class="pr" inputmode="numeric" data-price="${esc(p.id)}" value="${price(p)?fmt(price(p)):''}" placeholder="не задана"${dis?' disabled':''}></td>
  <td>${prodTot(p.id)?fmt(prodTot(p.id)):'<span class="muted">—</span>'}</td>
  <td>${p.fromPrice?'<span class="sub">из прайса</span>':p.extra&&!dis?(planUses(p.id)?'<span class="sub">есть в планах</span>':`<button class="btn sm" data-delx="${esc(p.id)}">Убрать</button>`):''}</td></tr>`).join('');
- const nx=CAT.filter(p=>p.extra).length;
- return `<div class="panel" style="margin-bottom:14px"><p style="margin:0">Список препаратов берётся из каталога ФМРус (${catSrc().length} позиций): названия, группы и действующие вещества те же, что на вкладке «Препараты» в CRM. Здесь задаётся только цена для плана — рекомендованная, с НДС 16%, ₸ за литр или килограмм.${nx?` Позиции с пометкой «вне каталога» перенесены из файла плана, в каталоге их нет: оставьте их или уберите, когда литры по ним обнулятся.`:''}${dis?' Цены меняет руководитель отдела.':''}</p>${dis?'':`<div style="margin-top:10px">${ADDBTN}</div>`}</div>
+ const nx=CAT.filter(p=>p.noCat).length;
+ return `<div class="panel" style="margin-bottom:14px"><p style="margin:0">Список препаратов берётся из каталога ФМРус (${catSrc().length} позиций): названия, группы и действующие вещества те же, что на вкладке «Препараты» в CRM. Здесь задаётся только цена для плана — рекомендованная, с НДС 16%, ₸ за литр или килограмм.${nx?` Позиции с пометкой «вне каталога» взяты из прайса или добавлены вручную, карточки в каталоге у них нет.`:''}${dis?' Цены меняет руководитель отдела.':''}</p>${dis?'':`<div style="margin-top:10px">${ADDBTN}</div>`}</div>
  <div class="tbl"><table><thead><tr><th class="l">Препарат</th><th class="l">Группа</th><th class="l">Ед.</th><th>Цена, ₸</th><th>В плане, л/кг</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 const planUses=id=>Object.values(PLANS).some(p=>p.qty&&p.qty[id]&&Object.keys(p.qty[id]).length);
