@@ -655,6 +655,8 @@ async function handleFile(f){
     if(!/\.xlsx$/i.test(f.name))throw new Error('Нужен файл Excel формата .xlsx.');
     const rows=await readSheet(f,names=>d.target==='stock'?(names.find(n=>key(n)==='остатки')||names[0]):names[0]);
     d.inc=d.target==='stock'?parseStock(rows):parseDz(rows);
+    /* долги уволенного менеджера в 1С ещё могут числиться за ним — ведём их на преемника (heir) */
+    if(d.target!=='stock')d.inc.cs.forEach(c=>{const m=mgrByName(c.manager);if(m&&m.fired&&m.heir)c.manager=m.heir;});
     d.diff=d.target==='stock'?diffStock(d.inc):diffDz(d.inc);
     d.fname=f.name;d.phase='preview';d.err='';d.rm=false;
   }catch(err){d.err=err.message||'Не удалось прочитать файл.';d.phase='pick';}

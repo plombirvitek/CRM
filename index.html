@@ -405,7 +405,7 @@ function uniqId(prefix,key,seen){
 const DEFAULT_MGRS=[
   {n:'Екатеринский Вячеслав',s:'Екатеринск'},{n:'Жукашев Абай',s:'Жукашев'},{n:'Жигарь Василий',s:'Жигарь'},
   {n:'Бурковский Николай',s:'Бурковский',i:'Н'},{n:'Бурковский Роман',s:'Бурковский',i:'Р'},
-  {n:'Гладких Михаил',s:'Гладких'},{n:'Айтпаев Азамат',s:'Айтпаев'},{n:'Орлов Александр',s:'Орлов'},
+  {n:'Гладких Михаил',s:'Гладких'},{n:'Айтпаев Азамат',s:'Айтпаев'},
   {n:'Жамбулов Саят',s:'Жамбулов'},{n:'Усманов Бекзат',s:'Усманов'},{n:'Лейман Виктор',s:'Лейман'}
 ];
 function parseManagers(str){
@@ -641,7 +641,7 @@ const dScope=(d,u)=>isAdm()||accMe(d,u)!=='-';
 const mineDist=d=>!!d&&((d._us||[]).includes(myUid)||d._u===myUid);
 let TEAM=new Set();
 /* команды: руководитель -> его менеджеры (не зависит от области) */
-const TEAM_DEF={'Бурковский Николай':['Айтпаев Азамат','Бурковский Роман','Гладких Михаил','Орлов Александр'],'Жукашев Абай':['Жигарь Василий','Жамбулов Саят']};
+const TEAM_DEF={'Бурковский Николай':['Айтпаев Азамат','Бурковский Роман','Гладких Михаил'],'Жукашев Абай':['Жигарь Василий','Жамбулов Саят']};
 const teamList=h=>{const o=ORG().teams||{};return o[h]||TEAM_DEF[h]||null};
 const otherTeamMgrs=h=>{const s=new Set();Object.keys({...TEAM_DEF,...(ORG().teams||{})}).forEach(x=>{if(x!==h)(teamList(x)||[]).forEach(m=>s.add(m))});return s};
 /* черновики: несохранённый ввод не теряется при обновлении страницы */
@@ -1646,6 +1646,13 @@ function productForm(id){
 /* совместный доступ к районам (таблица grants в Supabase) */
 const grantOk=(u,d)=>!!d&&((window.__GR||[]).includes('mgr/'+u+'/districts/'+d.id+'/')||(!isAdm()&&accMe(d)==='w'));
 const shareU=d=>((d&&d._us)||[]).find(u=>grantOk(u,d))||'';
+/* история контактов в карточке хозяйства: записи журнала + f.hist (записи уволенных менеджеров, перенесённые в карточку) */
+function farmHist(f,d){
+  const rows=(Array.isArray(f.hist)?f.hist:[]).concat(S.activities.filter(a=>{const g=findFarm(a);return g&&g!=='ambiguous'&&g[9]===f.id&&g[8]===d.id}))
+    .sort((a,b)=>a.date<b.date?1:a.date>b.date?-1:0);
+  const today=todayStr(),st=a=>a.status==='failed'?' <span class="chip">не состоялось</span>':a.status!=='done'&&a.date>today?' <span class="chip acc">план</span>':'';
+  return `<div id="farmHist" style="margin-top:16px"><h3 style="margin:0 0 6px">История контактов${rows.length?' · '+rows.length:''}</h3>${rows.length?`<div style="max-height:340px;overflow:auto">${rows.map(a=>`<div style="padding:8px 0;border-top:1px solid var(--line)"><div class="muted" style="font-size:12px"><span class="num">${fdate(a.date)}</span> · ${esc(a.type||'')} · ${esc(a.manager||'')}${a.contact?' · '+esc(a.contact):''}${st(a)}</div>${a.plan?`<div>${esc(a.plan)}</div>`:''}${a.result?`<div><b>Результат:</b> ${esc(a.result)}</div>`:''}</div>`).join('')}</div>`:'<div class="muted">Записей в журнале пока нет</div>'}</div>`;
+}
 function farmForm(id,ext){
   const f=ext?ext.f:(id?byId(FARMS,id):null), d=ext?ext.d:byId(S.districts,farmsFor);
   if(!d)return;
@@ -1655,6 +1662,7 @@ function farmForm(id,ext){
   openForm({
     host:ext&&ext.host,
     title:f?f.name:'Новое хозяйство',
+    extra:f?farmHist(f,d):'',
     values:f?{...f,did:d.id,lastall:joinSent(f.last,f.status)}:{did:d.id,stage:'none',manager:meDef()},
     fields:[
       {k:'name',l:'Хозяйство',req:1,w:1},
