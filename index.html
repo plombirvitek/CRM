@@ -584,7 +584,9 @@ const ROLE_L=[['lite','Только журнал, охват и каталог (
 const ROLE=k=>{const r=(typeof ORG==='function'&&ORG().roles)||null;return r&&Array.isArray(r[k])?r[k]:ROLE_DEF[k]};
 let PNAMES={};
 const typesFor=cur=>{const t=TYPES.slice();if(ROLE('inCall').includes(myUid))t.splice(2,0,IN_CALL);if(cur&&!t.includes(cur))t.splice(2,0,cur);return t};
-const STAGES=[{id:'lead',name:'Лид'},{id:'talks',name:'Переговоры'},{id:'offer',name:'КП отправлено'},{id:'contract',name:'Договор'},{id:'ship',name:'Отгрузка'},{id:'paid',name:'Оплачено'},{id:'lost',name:'Потеряно'}];
+const STAGES=[{id:'talks',name:'Переговоры'},{id:'offer',name:'КП отправлено'},{id:'contract',name:'Договор'},{id:'ship',name:'Отгрузка'},{id:'paid',name:'Оплачено'}];
+/* «Лид» и «Потеряно» убраны из воронки (2026-12-22): старые лиды показываются в «Переговорах», потерянные не показываются */
+const STAGE_NAMES={lead:'Лид',lost:'Потеряно',...Object.fromEntries(STAGES.map(x=>[x.id,x.name]))};
 const RISK={green:{n:'Зелёный',d:'Благонадёжный клиент, работаем спокойно',c:'g'},yellow:{n:'Жёлтый',d:'Нужна доп. проверка, работаем с осторожностью',c:'y'},red:{n:'Красный',d:'Не работаем либо только со 100% предоплатой',c:'r'}};
 const RISK_ORD={red:0,yellow:1,green:2};
 const FSTAGE={none:'Нет контакта',contact:'Был контакт',client:'Клиент',refused:'Отказ'};
@@ -1578,7 +1580,7 @@ function dealForm(id){
   const d=id?byId(S.deals,id):null;
   openForm({
     title:d?'Сделка':'Новая сделка',
-    values:d?{...d,items:(d.items&&d.items.length)?d.items:(d.products?[{name:d.products,qty:'',unit:'л'}]:[]),prepayPct:(d.prepay&&d.amount)?Math.round(d.prepay/d.amount*1000)/10:(d.prepayPct||'')}:{stage:'lead',manager:meDef(),items:[]},
+    values:d?{...d,items:(d.items&&d.items.length)?d.items:(d.products?[{name:d.products,qty:'',unit:'л'}]:[]),prepayPct:(d.prepay&&d.amount)?Math.round(d.prepay/d.amount*1000)/10:(d.prepayPct||'')}:{stage:'talks',manager:meDef(),items:[]},
     fields:[
       {k:'title',l:'Название сделки',req:1,w:1},
       {k:'client',l:'Клиент',w:1,t:'farm'},
@@ -2293,11 +2295,11 @@ function qBoardStage(q){
 function qCard(q,stage){
   const st=stage!=='talks'&&stage!=='offer'?'':q.status==='approved'?'<span class="chip good">согласовано</span>':q.status==='sent'?'<span class="chip warn">ждёт согласования</span>':q.status==='rejected'?'<span class="chip bad">отклонено</span>':'<span class="chip">черновик</span>';
   const items=(q.items||[]).filter(i=>i.name).map(i=>i.name+(nf(i.qty)?' — '+nf(i.qty)+' '+(i.unit||''):'')).join('; ');
-  const i=STAGES.findIndex(x=>x.id===stage),nx=stage==='lost'?null:(STAGES[i+1]&&STAGES[i+1].id!=='lost'?STAGES[i+1].id:null);
+  const i=STAGES.findIndex(x=>x.id===stage),nx=STAGES[i+1]?STAGES[i+1].id:null;
   const canMv=q.status==='approved'||q.dealStage; /* дальше «КП отправлено» — только после согласования */
-  const prev=stage==='lost'?(q.status==='approved'?'offer':'talks'):(stage==='talks'||stage==='offer'?null:STAGES[i-1].id);
+  const prev=stage==='talks'||stage==='offer'?null:STAGES[i-1].id;
   return `<div class="card" data-act="q-edit" data-id="${q.id}"><div class="spread" style="gap:6px"><div class="nm">КП № ${esc(q.num||'')}</div>${st}</div><div class="muted">${esc(q.client||'Без клиента')}</div><div class="num">${money(q.total)}</div>${items?`<div class="muted" style="font-size:12px">${esc(items)}</div>`:''}<div class="muted" style="font-size:12px">${q.prepayDate?'предоплата до '+fdate(q.prepayDate)+' · ':''}${q.finalDate?'расчёт до '+fdate(q.finalDate)+' · ':''}${esc(q.manager||'')}</div>
-  ${canMv?`<div class="mv"><span>${prev?`<button class="btn sm" data-act="kp-stage" data-id="${q.id}" data-arg="${prev}" aria-label="Назад">${stage==='lost'?'Вернуть':'‹'}</button>`:(stage==='offer'?`<button class="btn sm" data-act="kp-stage" data-id="${q.id}" data-arg="lost" title="Клиент отказался — в «Потеряно»">✕</button>`:'')}</span><span>${nx&&nx!=='offer'?`<button class="btn sm" data-act="kp-stage" data-id="${q.id}" data-arg="${nx}" aria-label="Дальше">›</button>`:''}</span></div>`:''}</div>`;
+  ${canMv?`<div class="mv"><span>${prev?`<button class="btn sm" data-act="kp-stage" data-id="${q.id}" data-arg="${prev}" aria-label="Назад">‹</button>`:''}</span><span>${nx&&nx!=='offer'?`<button class="btn sm" data-act="kp-stage" data-id="${q.id}" data-arg="${nx}" aria-label="Дальше">›</button>`:''}</span></div>`:''}</div>`;
 }
 /* копия-сделка по заявке: создаётся, когда заявка ушла дальше «КП отправлено», потом обновляется при каждом сохранении */
 async function qSyncDeal(q,owner){
@@ -2327,11 +2329,11 @@ function vDeals(){
   const head=`<div class="spread"><div class="row"><label class="muted" for="sel-mgr">Менеджер</label><select id="sel-mgr"><option value="">Все</option>${mg.map(m=>`<option${m===dealMgr?' selected':''}>${esc(m)}</option>`).join('')}</select></div><span class="row"><button class="btn" data-act="q-list">Все заявки на КП</button><button class="btn pri" data-act="q-new">+ Сделка (заявка на КП)</button></span></div>`;
   if(!S.deals.length&&!S.quotes.some(qBoardStage))return head+empty('Сделок пока нет. Сделка начинается с заявки на КП и проходит этапы до оплаты.',`<button class="btn pri" data-act="q-new">+ Сделка (заявка на КП)</button>`);
   return head+`<div class="board">${STAGES.map((s,i)=>{
-    const a=ds.filter(d=>d.stage===s.id).sort((x,y)=>(x.close||'9')<(y.close||'9')?-1:1),qa=qs.filter(q=>qBoardStage(q)===s.id),tot=a.reduce((n,d)=>n+(+d.amount||0),0)+qa.reduce((n,q)=>n+(+q.total||0),0);
+    const a=ds.filter(d=>d.stage===s.id||(s.id==='talks'&&(d.stage==='lead'||!d.stage))).sort((x,y)=>(x.close||'9')<(y.close||'9')?-1:1),qa=qs.filter(q=>qBoardStage(q)===s.id),tot=a.reduce((n,d)=>n+(+d.amount||0),0)+qa.reduce((n,q)=>n+(+q.total||0),0);
     return `<section class="col"><header><b>${s.name}</b><span class="num muted" style="font-size:11px">${a.length+qa.length} · ${short(tot)}</span></header>${qa.map(q=>qCard(q,s.id)).join('')}${a.map(d=>{const lq=d.quoteId&&byId(S.quotes,d.quoteId);if(lq)return qCard(lq,s.id);
-      const prev=s.id==='lost'?'talks':(i>0?STAGES[i-1].id:null),next=s.id==='lost'?null:(STAGES[i+1]&&STAGES[i+1].id!=='lost'?STAGES[i+1].id:null);
+      const prev=i>0?STAGES[i-1].id:null,next=STAGES[i+1]?STAGES[i+1].id:null;
       return `<div class="card" data-act="edit-deal" data-id="${d.id}"><div class="nm">${esc(d.title)}</div><div class="muted">${esc(d.client||'Без клиента')}</div><div class="num">${money(d.amount)}</div>${d.prepay?`<div class="muted" style="font-size:12px">предоплата ${money(d.prepay)}${d.amount?' ('+Math.round(d.prepay/d.amount*100)+'%)':''}</div>`:''}${d.products?`<div class="muted" style="font-size:12px">${esc(d.products)}</div>`:''}<div class="muted" style="font-size:12px">${d.prepayDate?'предоплата до '+fdate(d.prepayDate)+' · ':''}${d.close?'расчёт до '+fdate(d.close)+' · ':''}${esc(d.manager||'')}</div>
-      <div class="mv"><span>${prev?`<button class="btn sm" data-act="move" data-id="${d.id}" data-arg="${prev}" aria-label="Назад">${s.id==='lost'?'Вернуть':'‹'}</button>`:''}</span><span>${next?`<button class="btn sm" data-act="move" data-id="${d.id}" data-arg="${next}" aria-label="Дальше">›</button>`:''}</span></div></div>`}).join('')||'<div class="muted" style="font-size:12px">—</div>'}</section>`}).join('')}</div>`;
+      <div class="mv"><span>${prev?`<button class="btn sm" data-act="move" data-id="${d.id}" data-arg="${prev}" aria-label="Назад">‹</button>`:''}</span><span>${next?`<button class="btn sm" data-act="move" data-id="${d.id}" data-arg="${next}" aria-label="Дальше">›</button>`:''}</span></div></div>`}).join('')||'<div class="muted" style="font-size:12px">—</div>'}</section>`}).join('')}</div>`;
 }
 
 /* ================= Заявка на согласование КП и КП на бланке ТОО ================= */
@@ -3538,7 +3540,7 @@ async function buildBackup(){
   const st=x=>x.status==='done'?'Выполнено':x.status==='failed'?'Не выполнено':'Запланировано';
   const acts=S.activities.slice().sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:0);
   add('Журнал',['Дата','Менеджер','Клиент','Вид','Контактное лицо','План','Статус','Результат','Платежи','Источник'],acts.map(x=>[iso2ru(x.date),x.manager||'',x.client||'',x.type||'',x.contact||'',x.plan||'',st(x),x.result||'',x.pay||'',x.src==='sheet'?'из таблицы':'CRM']));
-  const stg=Object.fromEntries(STAGES.map(s=>[s.id,s.name]));
+  const stg=STAGE_NAMES;
   add('Сделки',['Название','Клиент','Этап','Менеджер','Препараты и объёмы','Сумма, ₸','Предоплата, ₸','Предоплата, %','Область','Дата договора','Дата отгрузки','Срок предоплаты','Окончательный расчёт (срок)','Заметка'],S.deals.map(d=>[d.title||'',d.client||'',stg[d.stage]||d.stage||'',d.manager||'',d.products||'',+d.amount||0,+d.prepay||0,(d.prepay&&d.amount)?Math.round(d.prepay/d.amount*1000)/10:'',d.region||regionOfClient(d.client)||'',iso2ru(d.contractDate),iso2ru(d.shipDate),iso2ru(d.prepayDate),iso2ru(d.close),d.note||'']));
   const pos=[];S.deals.forEach(d=>(d.items||[]).forEach(i=>pos.push([d.title||'',d.client||'',d.manager||'',i.name,+i.qty||0,i.unit||'',+i.price||0,(+i.qty||0)*(+i.price||0)])));
   add('Препараты в сделках',['Сделка','Клиент','Менеджер','Препарат','Количество','Ед.','Цена за ед., ₸','Сумма, ₸'],pos);
