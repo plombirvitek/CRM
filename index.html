@@ -3103,7 +3103,7 @@ const cropN=c=>{c=String(c||'').trim();if(c==='Лён')return 'Лен';if(c==='�
 /* не культуры: назначения ПАВ (с чем смешивать) в фильтр «Культура» не попадают */
 const NONCROP=new Set(['Почвенные гербициды','Внекорневые подкормки','Совместно с гербицидами','Рабочий раствор пестицидов']);
 /* почвенное действие гербицидов по д.в. и регистрации: pre — зарегистрирован внесением в почву (до посева/до всходов); res — по вегетации, но с заметным почвенным последействием */
-const SOIL={'алгоритм':'pre','атриум':'pre','герб 900':'pre','дифилайн':'pre','метрибут':'pre','флазер':'pre','серп':'pre','клорузо':'res','арбалет':'res','фомесофт':'res','супертэн нэо':'res'};
+const SOIL={'алгоритм':'pre','герб 900':'pre','дифилайн':'pre','метрибут':'pre','флазер':'pre','серп':'pre','клорузо':'res','арбалет':'res','фомесофт':'res','супертэн нэо':'res'};
 const soilOf=p=>p.group!=='Гербициды'?'':(p.soil!==undefined?p.soil:SOIL[String(p.name).toLowerCase().split(',')[0].replace(/\s+(кнр|\d+%)$/,'').trim()]||'');
 let CAT_CROPS=[],CAT_GROUPS=[];
 const catCrops=()=>(()=>{const m={};CATALOG.forEach(p=>{const s=new Set();p.regs.forEach(r=>(r.cropTags||[]).forEach(c=>{c=cropN(c);if(c.length<=26&&!NONCROP.has(c))s.add(c)}));p._crops=[...s];s.forEach(c=>m[c]=(m[c]||0)+1)});return Object.entries(m).sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0],'ru'))})();
