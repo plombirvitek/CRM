@@ -221,7 +221,7 @@ function toast(t){const el=$('#toast');el.textContent=t;el.hidden=false;clearTim
 
 /* ---------- справочники ---------- */
 const REGIONS=[
- {id:'sko',name:'СКО',city:'Петропавловск',head:'Бурковский Николай',mgrs:['Бурковский Николай','Бурковский Роман','Орлов Александр','Айтпаев Азамат','Гладких Михаил']},
+ {id:'sko',name:'СКО',city:'Петропавловск',head:'Бурковский Николай',mgrs:['Бурковский Николай','Бурковский Роман','Айтпаев Азамат','Гладких Михаил'],slots:[0,1,3,4]},
  {id:'akm',name:'Акмолинская',city:'Кокшетау',head:'Жукашев Абай',mgrs:['Жукашев Абай','Жигарь Василий','Жамбулов Саят']},
  {id:'kst',name:'Костанайская',city:'Костанай',head:'Екатеринский Вячеслав',mgrs:['Екатеринский Вячеслав']}
 ];
@@ -283,7 +283,9 @@ const regSt=r=>{const ms=regOf(r).mgrs,c={draft:0,head:0,review:0,approved:0};ms
  if(c.approved===ms.length)return['Утверждён','good'];
  const t=[];if(c.approved)t.push('утверждено '+c.approved);if(c.review)t.push('на утверждении '+c.review);if(c.head)t.push('у руководителя '+c.head);if(c.draft)t.push('в работе '+c.draft);
  return[t.join(', '),c.draft?'warn':'acc']};
-const qPath=(r,m)=>'qty/'+season+'-'+r+'-'+regOf(r).mgrs.indexOf(m);
+/* номер менеджера в id документа плана не меняется, когда кто-то уходит: slots задаёт номера явно */
+const slotOf=(reg,m)=>{const i=reg.mgrs.indexOf(m);return reg.slots&&i>=0?reg.slots[i]:i};
+const qPath=(r,m)=>'qty/'+season+'-'+r+'-'+slotOf(regOf(r),m);
 function saveQty(r,m){const q={};for(const pid in planOf(r).qty){const v=planOf(r).qty[pid][m];if(v)q[pid]=v}const x=mst(r,m);save(qPath(r,m),{r,m,st:x.st,log:x.log||[],qty:q})}
 function setMgrQty(r,m,d){const pl=planOf(r);for(const pid in pl.qty){delete pl.qty[pid][m];if(!Object.keys(pl.qty[pid]).length)delete pl.qty[pid]}
  const q=(d&&d.qty)||{};for(const pid in q){(pl.qty[pid]=pl.qty[pid]||{})[m]=q[pid]}
@@ -552,7 +554,7 @@ async function init(){
  db.collection('plans').onSnapshot(s=>{s.docs.forEach(d=>{const r=d.id.replace(season+'-','');if(!regOf(r)||pend[planPath(r)])return;const keep=(PLANS[r]&&PLANS[r].qty)||{};PLANS[r]={...emptyPlan(),...JSON.parse(JSON.stringify(d.data())),qty:keep}});done.p||(done.p=1,done());loadNames();schedule()},()=>{done.p||(done.p=1,done())});
  db.collection('qty').onSnapshot(q=>{onQty(q);done.q||(done.q=1,done())},()=>{done.q||(done.q=1,done())});
 }
-function onQty(s){const by={};s.docs.forEach(d=>{if(!d.id.startsWith(season+'-'))return;const a=d.id.split('-'),reg=regOf(a[1]);if(!reg)return;const m=reg.mgrs[+a[2]];if(m)by[a[1]+'|'+m]=JSON.parse(JSON.stringify(d.data()))});
+function onQty(s){const by={};s.docs.forEach(d=>{if(!d.id.startsWith(season+'-'))return;const a=d.id.split('-'),reg=regOf(a[1]);if(!reg)return;const m=reg.mgrs.find(x=>slotOf(reg,x)===+a[2]);if(m)by[a[1]+'|'+m]=JSON.parse(JSON.stringify(d.data()))});
  for(const reg of REGIONS)for(const m of reg.mgrs){if(pend[qPath(reg.id,m)])continue;setMgrQty(reg.id,m,by[reg.id+'|'+m])}
  loadNames();schedule()}
 init();
