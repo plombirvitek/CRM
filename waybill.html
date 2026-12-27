@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="ru">
 <head>
-<script>/* Слой данных: Supabase вместо базы Claude. Тот же интерфейс window.claude.use('db'|'user'|'downloads'|'mcp'). */
+<script src="big.js"></script><script>/* Слой данных: Supabase вместо базы Claude. Тот же интерфейс window.claude.use('db'|'user'|'downloads'|'mcp'). */
 (()=>{
 const URL_='https://teysgklvfzzfdozdtqkd.supabase.co',PUB='sb_publishable_Urb9ajGZ_a-G-uCnXAPLqw_6xNe6_jC';
 const SK='crm_sb_session';let sess=null,prof=null,loginP=null,refP=null;
@@ -39,7 +39,7 @@ async function ensureLogin(){
     try{const s=JSON.parse(lsGet(SK)||'null');if(s){sess=s;await token()}}catch(e){sess=null}
     if(!sess){if(document.body)await loginUI();else await new Promise(r=>addEventListener('DOMContentLoaded',r)).then(loginUI)}
     const r=await rest('profiles?user_id=eq.'+sess.uid+'&select=old_uid,name,is_admin');const a=await r.json();
-    if(!a.length)throw new Error('Нет профиля');prof=a[0];
+    if(!a.length)throw new Error('Нет профиля');prof=a[0];if(window.bigFor)bigFor(prof.old_uid);
     window.WB_ADMIN=!!prof.is_admin;window.WB_ME=prof.old_uid;document.documentElement.classList.toggle('wb-mgr',!prof.is_admin);
   })();
   return loginP;

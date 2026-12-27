@@ -1,4 +1,4 @@
-<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body><script>/* Слой данных: Supabase вместо базы Claude. Тот же интерфейс window.claude.use('db'|'user'|'downloads'|'mcp'). */
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body><script src="big.js"></script><script>/* Слой данных: Supabase вместо базы Claude. Тот же интерфейс window.claude.use('db'|'user'|'downloads'|'mcp'). */
 /* аварийный сброс: index.html?reset=1 очищает сохранённое в браузере (кроме входа) и открывает CRM заново */
 /* самовосстановление: если две загрузки подряд не дошли до конца (браузер завис на старых сохранённых данных) — очищаем их сами */
 (()=>{try{const n=+(localStorage.getItem('crm_boot_fail')||0);if(n>=2){const keep=['crm_sb_session','crm_draft_v1','crm_tab'].map(k=>[k,localStorage.getItem(k)]);localStorage.clear();keep.forEach(([k,v])=>{if(v!=null)localStorage.setItem(k,v)})}else localStorage.setItem('crm_boot_fail',String(n+1))}catch(e){}})();
@@ -49,7 +49,7 @@ async function ensureLogin(){
     try{const s=JSON.parse(lsGet(SK)||'null');if(s){sess=s;await token()}}catch(e){sess=null}
     if(!sess){if(document.body)await loginUI();else await new Promise(r=>addEventListener('DOMContentLoaded',r)).then(loginUI)}
     const r=await withRetry(()=>rest('profiles?user_id=eq.'+sess.uid+'&select=*'),5);const a=await r.json();
-    if(!a.length)throw new Error('Нет профиля');prof=a[0];try{const g=await rest('grants?old_uid=eq.'+encodeURIComponent(prof.old_uid)+'&select=prefix');window.__GR=(await g.json()).map(x=>x.prefix)}catch(e){window.__GR=[]}
+    if(!a.length)throw new Error('Нет профиля');prof=a[0];if(window.bigFor)bigFor(prof.old_uid);try{const g=await rest('grants?old_uid=eq.'+encodeURIComponent(prof.old_uid)+'&select=prefix');window.__GR=(await g.json()).map(x=>x.prefix)}catch(e){window.__GR=[]}
   })();
   loginP.catch(()=>{setTimeout(()=>{loginP=null},0)});
   return loginP;
@@ -363,6 +363,62 @@ h3{color:var(--accent)}
 .am{margin-top:6px;font-size:12.5px}
 .am summary{cursor:pointer;color:var(--accent);font-weight:600;padding:4px 0}
 @media (max-width:820px){.pgrid{grid-template-columns:1fr}.pan{position:static}}
+
+/* ---- «Рабочий стол»: меню слева, список и карточка клиента рядом ---- */
+body.desk{font-size:15px}
+.desk .wrap{max-width:none;padding:0;display:grid;grid-template-columns:216px minmax(0,1fr);grid-template-rows:auto auto auto auto 1fr;min-height:100vh;background:linear-gradient(90deg,var(--surface2) 216px,transparent 216px)}
+.desk .top,.desk .brand{display:contents}
+.desk .plate{grid-area:1/1;border:0;background:var(--surface2);border-radius:0;padding:18px 20px 14px;align-items:center}
+:root[data-theme="dark"] .desk .plate img{background:#fff;border-radius:6px;padding:4px}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .desk .plate img{background:#fff;border-radius:6px;padding:4px}}
+.desk .bt{grid-area:1/2;padding:18px 24px 12px;align-self:center;pointer-events:none}
+.desk .top h1{display:flex;font-size:24px;color:var(--ink)}
+.desk .top>.row{grid-area:1/2;justify-self:end;align-self:center;margin:0;padding:14px 24px 10px}
+.desk .top>.row>a.btn,.desk #me,.desk label[for=me]{display:none!important}
+.desk #newActBtn{min-height:42px;padding:0 18px;border-radius:9px;font-size:15px}
+.desk #banner{grid-area:2/2}.desk #wbRemind{grid-area:3/2}.desk #wbSheets{grid-area:4/2}
+.desk :is(#banner,#wbRemind,#wbSheets)>*{margin-inline:24px!important}
+.desk #view{grid-area:5/2;padding:0 24px 40px;min-width:0}
+.desk .tabs{grid-area:2/1/6/2;position:sticky;top:0;align-self:start;max-height:100vh;overflow-y:auto!important;flex-direction:column;gap:3px;margin:0;border:0;padding:6px 12px 20px;background:var(--surface2);overflow:visible}
+.desk .tab{display:flex;align-items:center;gap:11px;width:100%;min-height:42px;padding:0 12px;margin:0;border:0;border-radius:9px;font-size:15px;color:var(--ink);text-align:left;text-decoration:none}
+.desk .tab:hover{background:var(--line)}
+.desk .tab[aria-selected="true"]{background:var(--accent);color:var(--accent-ink)}
+.desk .tab b{margin-left:auto;font-size:14px}
+.desk .tab svg{flex:none}
+.dk-more{display:flex;flex-direction:column;gap:3px;border-top:1px solid var(--line);margin-top:10px;padding-top:10px}
+.desk .tab.dk-mb{display:none}
+.dk{display:grid;grid-template-columns:minmax(290px,370px) minmax(0,1fr);margin:0 -24px;border-top:1px solid var(--line);background:var(--surface);min-height:calc(100vh - 80px)}
+.dk-l{border-right:1px solid var(--line);padding-bottom:20px;min-width:0;position:sticky;top:0;align-self:start;height:100vh;overflow-y:auto}.dk-tel{color:var(--ink)}
+.dk-f{display:grid;gap:8px;padding:14px 18px 6px}
+.dk-f input,.dk-f select{min-height:42px;border-radius:9px;font-size:16px}
+.dk-g{padding:16px 18px 5px;font-weight:600;font-size:14px;color:var(--accent)}.dk-g.bad{color:var(--bad)}
+.dk-r{display:block;width:100%;border:0;background:none;text-align:left;padding:10px 18px;cursor:pointer}
+.dk-r b{display:block;font-weight:600;font-size:15.5px;overflow-wrap:anywhere}.dk-r span{font-size:13.5px;color:var(--muted)}
+.dk-r:hover{background:var(--surface2)}.dk-r.on{background:var(--warn-soft)}.dk-r.on span{color:var(--ink)}
+.dk-n{margin:4px 18px 0}
+.dk-d{padding:22px 28px 32px;display:flex;flex-direction:column;gap:20px;max-width:880px;min-width:0}
+.dk-d h2{font-size:29px;line-height:1.12;font-weight:700;letter-spacing:-.02em;overflow-wrap:anywhere}
+.dk-d h3{font-size:17px;text-transform:none;letter-spacing:0;color:var(--ink);margin:0}
+.dk-i{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:14px;margin:0;padding:14px 0;border-block:1px solid var(--line)}
+.dk-i dt{font-size:13px;color:var(--muted)}.dk-i dd{margin:3px 0 0;font-weight:600;overflow-wrap:anywhere}
+.dk-w{background:var(--surface2);border-radius:13px;padding:18px;display:grid;gap:13px}
+.dk-w label{display:grid;gap:5px;font-size:14px;color:var(--muted)}
+.dk-w input,.dk-w textarea,.dk-w select{color:var(--ink);font-size:16px;border-radius:9px;padding:9px 11px;min-height:42px}
+.dk-c{min-height:38px;padding:0 14px;border:1px solid var(--line);border-radius:19px;background:var(--surface);cursor:pointer;font-weight:500;font-size:14px}
+.dk-c.on{background:var(--ink);border-color:var(--ink);color:var(--bg)}
+.dk .btn{min-height:42px;border-radius:9px;padding:0 15px}
+.dk-h{display:grid;grid-template-columns:76px minmax(0,1fr);gap:12px;padding:11px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.dk-h p{margin:2px 0 0}.dk-b{display:none}
+@media (max-width:760px){
+ .desk .wrap{display:block;background:none;padding-bottom:calc(76px + env(safe-area-inset-bottom,0px))}
+ .desk .top{display:flex;flex-wrap:nowrap;margin:0;padding:10px 14px;border:0;gap:8px}.desk .plate{display:none}
+ .desk .bt{padding:0;flex:1}.desk .top h1{font-size:19px;line-height:1.15}.desk .top>.row{padding:0;flex-wrap:nowrap}.desk #va{max-width:104px}
+ .desk :is(#banner,#wbRemind,#wbSheets)>*{margin-inline:14px!important}.desk #view{padding:0 14px 20px}.dk{margin:0 -14px;grid-template-columns:minmax(0,1fr);min-height:0}
+ .desk .tabs{position:fixed;inset:auto 0 0 0;z-index:15;flex-direction:row;gap:2px;padding:6px 6px calc(6px + env(safe-area-inset-bottom,0px));border-top:1px solid var(--line)}
+ .desk .tabs>.tab{flex:1 1 0;min-width:0;flex-direction:column;justify-content:center;gap:2px;padding:0;min-height:54px;font-size:13px}.desk .tabs>.tab b{display:none}.desk .tab.dk-mb{display:flex}
+ .dk-more{display:none;position:absolute;right:6px;bottom:calc(100% + 6px);width:250px;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:8px;margin:0;box-shadow:0 8px 28px rgba(0,0,0,.2)}.dk-more.open{display:flex}
+ .desk .tabs{max-height:none;overflow:visible!important}.dk-l{border:0;position:static;height:auto}.desk #toast{bottom:calc(84px + env(safe-area-inset-bottom,0px))}.dk.open .dk-l{display:none}.dk:not(.open) .dk-d{display:none}.dk-b{display:block;align-self:flex-start}.dk-d{padding:14px 14px 24px}.dk-d h2{font-size:25px}
+}
 </style>
 
 <div class="wrap">
@@ -1710,14 +1766,16 @@ function farmForm(id,ext){
 }
 
 /* ---------- вкладки ---------- */
-function setTab(t){if(t==='data'&&!isOwner)t='dash';tab=t;ls('crm_tab',t);if(t!=='reach'){dist=''}render()}
+function setTab(t){DK.shut=true;DK.open=false;if(t==='data'&&!isOwner)t='dash';tab=t;ls('crm_tab',t);if(t!=='reach'){dist=''}render()}
 function renderTabs(){
   {const pl=document.getElementById('planLink');if(pl)pl.hidden=isAgro()||isLite()}
   {const ag=isAgro()||isAcct(),b1=document.getElementById('newActBtn'),b2=document.getElementById('bell');if(b1)b1.hidden=ag;if(b2)b2.hidden=ag}
+  if(isDesk()){deskTabs();return}
+  {const h=document.querySelector('.bt h1 b');if(h&&h.textContent!=='CRM')h.textContent='CRM'}
   const defs=isAcct()?[['deals','Сделки']]:isLite()?[['journal','Журнал'],['reach','Охват'],['products','Препараты']]:isAgro()?[['agro','Мои выезды'],['products','Препараты']]:[['dash','Сводка'],['journal','Журнал']].concat(newDash()?[]:[['kpi','KPI и план']]).concat([['reach','Охват'],['deals','Сделки'],['agro','Агроном'],['products','Препараты']]).concat(isOwner?[['data','Данные']]:[]);
   $('#tabs').innerHTML=defs.map(([id,n])=>`<button class="tab" role="tab" aria-selected="${tab===id}" data-tab="${id}">${n}</button>`).join('')
     /* на телефоне кнопки «План продаж», «Путевые листы», «Остатки и долги» показываем в этом же ряду */
-    +['planLink','wbLink','stockLink'].map(i=>document.getElementById(i)).filter(a=>a&&!a.hidden).map(a=>`<a class="tab lnk" href="${a.getAttribute('href')}">${a.textContent}</a>`).join('');
+    +['planLink','wbLink','stockLink'].map(i=>document.getElementById(i)).filter(a=>a&&!a.hidden).map(a=>`<a class="tab lnk" href="${a.getAttribute('href')}">${a.textContent}</a>`).join('')+(deskCan()&&!viewAs?'<button class="tab" data-act="dk-on">Новый вид →</button>':'');
 }
 let meHtml='';
 function renderVa(){
@@ -1741,6 +1799,147 @@ function renderMe(){
 const empty=(text,btn)=>`<div class="empty"><p>${text}</p>${btn||''}</div>`;
 const quarterSel=()=>`<select id="sel-q" aria-label="Квартал">${quarters().map(q=>`<option value="${q}"${q===qsel?' selected':''}>${qLabel(q)}</option>`).join('')}</select>`;
 function meter(val,max,p){const w=Math.min(100,pct(val,max));return `<div class="meter${val>=max?' ok':''}" title="${val} из ${max}"><i style="width:${w}%"></i>${p!=null?`<b style="left:${Math.min(99,p)}%"></b>`:''}</div>`}
+
+/* ---------- «Рабочий стол»: новый вид, пока только у сотрудников из DESK_UIDS ---------- */
+const DESK_UIDS=['u_hgT9ICEs5lsbeakc9Uzojg' /* Виктор */];
+const deskCan=()=>DESK_UIDS.includes(myUid),isDesk=()=>deskCan()&&!viewAs&&ls('crm_desk')!=='0';
+const DK={sel:'',open:false,mgr:'',q:'',lim:40,all:{},f:null,doc:{},msg:''};
+const DK_IC={today:'M5 4h14v17H5zM8 2v4M16 2v4M8 13l3 3 5-6',clients:'M4 21V10l8-6 8 6v11M9 21v-6h6v6',deals:'M3 5h5v14H3zM10 5h5v9h-5zM17 5h4v6h-4z',dash:'M4 20V10M10 20V4M16 20v-8M22 20H2',more:'M5 12h.01M12 12h.01M19 12h.01'};
+const dkIc=k=>DK_IC[k]?`<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${k==='more'?3:2}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${DK_IC[k]}"/></svg>`:'';
+function dkDate(){const s=new Date().toLocaleDateString('ru-RU',{weekday:'long',day:'numeric',month:'long'});return s[0].toUpperCase()+s.slice(1)}
+function deskTabs(){
+  const T=[['today','Сегодня'],['clients','Клиенты'],['deals','Сделки'],['dash','Команда']],M=[['journal','Журнал'],['reach','Охват'],['agro','Агроном'],['products','Препараты']].concat(isOwner?[['data','Данные']]:[]);
+  const n=ready?dkToday().filter(g=>g.todo).reduce((a,g)=>a+g.items.length,0):0,cur=tab==='kpi'?'dash':tab;
+  const b=([id,t])=>`<button class="tab" role="tab" aria-selected="${cur===id}" data-tab="${id}">${dkIc(id)}<span>${t}</span>${id==='today'&&n?`<b>${n}</b>`:''}</button>`;
+  const op=document.querySelector('.dk-more.open');
+  $('#tabs').innerHTML=T.map(b).join('')+`<button class="tab dk-mb" data-act="dk-more" aria-label="Другие разделы">${dkIc('more')}<span>Ещё</span></button><div class="dk-more${op&&!DK.shut?' open':''}">${M.map(b).join('')}`
+    +['planLink','wbLink','stockLink'].map(i=>document.getElementById(i)).filter(a=>a&&!a.hidden).map(a=>`<a class="tab" href="${a.getAttribute('href')}">${a.textContent}</a>`).join('')
+    +'<button class="tab" data-act="dk-off" style="color:var(--muted)">Прежний вид</button></div>';
+  DK.shut=false;
+  const h=document.querySelector('.bt h1 b'),t=tab==='today'&&innerWidth>760?dkDate():(T.concat(M).find(x=>x[0]===cur)||[])[1]||'CRM';if(h&&h.textContent!==t)h.textContent=t;
+}
+const dkMgr=()=>managers().includes(DK.mgr)?DK.mgr:'';
+const dkFarm=a=>{const f=findFarm(a);return f&&f!=='ambiguous'?f:null};
+/* список дел: k — ключ строки: «a:id записи» или «f:район|хозяйство» */
+function dkToday(){
+  const m=dkMgr(),t=todayStr(),mine=S.activities.filter(x=>!m||x.manager===m),who=x=>m?'':' · '+(x.manager||'').split(' ')[0];
+  const act=(x,s)=>({k:'a:'+x.id,n:x.client||x.plan||'—',s}),farm=(r,s)=>({k:'f:'+r[8]+'|'+r[9],n:r[0],s});
+  const g=[
+    {id:'t',name:'На сегодня',todo:1,items:mine.filter(x=>isPlanned(x)&&x.date===t).map(x=>act(x,(x.type||'')+(x.plan?': '+x.plan.slice(0,60):'')+who(x)))},
+    {id:'o',name:'Не закрыто',bad:1,todo:1,items:mine.filter(isOverdue).sort((a,b)=>a.date<b.date?-1:1).map(x=>act(x,'было на '+fdate(x.date)+(x.plan?', '+x.plan.slice(0,50):'')+who(x)))}];
+  if(farmIdx){const old=addDays(t,-CALL_OLD_DAYS),L=m?callList(m):null;
+    const back=(L?L.back:farmIdx.filter(r=>r[4]==='client'&&(!r[11]||r[11]<old)).sort((a,b)=>String(a[11]||'')<String(b[11]||'')?-1:1));
+    g.push({id:'b',name:'Давно не говорили',items:back.map(r=>farm(r,(r[11]?'последний контакт '+fdate(r[11]):'контактов в журнале не было')+(m||!r[13]?'':' · '+r[13].split(' ')[0])))});
+    if(L)g.push({id:'n',name:'Ещё ни разу не звонили',items:L.fresh.map(r=>farm(r,r[1]+(r[12]?', '+r[12]:'')))})}
+  g.push({id:'d',name:'Записано сегодня',items:mine.filter(x=>x.date===t&&x.status).sort((a,b)=>(b.createdAt||0)-(a.createdAt||0)).map(x=>act(x,(x.status==='failed'?'Не состоялось':x.type||'')+(x.result?': '+x.result.slice(0,60):'')+who(x)))});
+  return g;
+}
+const dkRow=i=>`<button class="dk-r${i.k===DK.sel?' on':''}" data-act="dk-sel" data-arg="${esc(i.k)}"><b>${esc(i.n)}</b><span>${esc(i.s)}</span></button>`;
+function dkList(){
+  if(tab==='today'){const G=dkToday().filter(g=>g.items.length);
+    return (G.map(g=>{const all=DK.all[g.id],L=all?g.items:g.items.slice(0,5);return `<div class="dk-g${g.bad?' bad':''}">${g.name} · ${g.items.length}</div>${L.map(dkRow).join('')}${g.items.length>5?`<button class="btn sm dk-n" data-act="dk-all" data-arg="${g.id}">${all?'Свернуть':'Показать все '+g.items.length}</button>`:''}`}).join('')||'<p class="muted" style="padding:0 18px">Дел на сегодня нет.</p>')+(farmIdx?'':'<p class="muted" style="padding:0 18px">Загружаю базу хозяйств…</p>')}
+  if(!farmIdx)return '<p class="muted" style="padding:0 18px">Загружаю базу хозяйств…</p>';
+  const m=dkMgr(),q=DK.q.toLowerCase().split(/\s+/).filter(Boolean),ord={client:0,contact:1,none:2,refused:3};
+  const L=farmIdx.filter(r=>{if(m&&r[13]!==m)return false;if(!q.length)return true;const h=(r[0]+' '+r[1]+' '+r[12]+' '+r[10]+' '+r[2]).toLowerCase();return q.every(w=>h.includes(w))}).sort((a,b)=>(ord[a[4]]??2)-(ord[b[4]]??2)||(a[0]<b[0]?-1:1));
+  let last='',o='';for(const r of L.slice(0,DK.lim)){const st=FSTAGE[r[4]]||FSTAGE.none;if(st!==last){last=st;o+=`<div class="dk-g">${st} · ${L.filter(x=>(FSTAGE[x[4]]||FSTAGE.none)===st).length}</div>`}o+=dkRow({k:'f:'+r[8]+'|'+r[9],n:r[0],s:[r[1],r[12],m?'':(r[13]||'').split(' ')[0]].filter(Boolean).join(' · ')})}
+  return (o||'<p class="muted" style="padding:0 18px">Ничего не найдено.</p>')+(L.length>DK.lim?`<button class="btn sm dk-n" data-act="dk-lim">Показать ещё</button>`:'');
+}
+/* что выбрано: запись журнала (a) и/или хозяйство (r) */
+function dkCur(){
+  const k=DK.sel;if(!k)return null;
+  if(k.startsWith('a:')){const a=byId(S.activities,k.slice(2));return a?{a,r:dkFarm(a)}:null}
+  const [d,f]=k.slice(2).split('|'),r=(farmIdx||[]).find(x=>x[9]===f&&x[8]===d);if(!r)return null;
+  return {r,a:null};
+}
+const dkOpen=a=>!!a&&isPlanned(a);
+function dkForm(c){
+  const a=dkOpen(c.a)?c.a:null,r=c.r;
+  return {k:DK.sel,aid:a?a.id:'',type:(a&&a.type)||'Звонок',manager:(a&&a.manager)||(r&&managers().includes(r[13])?r[13]:'')||dkMgr()||me||'',contact:(a&&a.contact)||(c.a&&c.a.contact)||(r&&r[10])||'',plan:(a&&a.plan)||'',result:(a&&a.result)||'',next:'',nextDate:'',nextPlan:''};
+}
+const DK_NEXT=[['','Не планировать'],['7','Через неделю'],['30','Через месяц'],['d','Выбрать дату']];
+function dkDoc(r){ /* площадь и заметки лежат в карточке хозяйства: читаем один раз при открытии */
+  const k=r[8]+'|'+r[9];if(DK.doc[k])return DK.doc[k];
+  DK.doc[k]={};db.collection('mgr/'+r[7]+'/districts/'+r[8]+'/farms').doc(r[9]).get().then(s=>{DK.doc[k]=s.exists?(s.data()||{}):{};dkInfo()}).catch(()=>{delete DK.doc[k]});
+  return DK.doc[k];
+}
+function dkInfo(){const e=$('#dk-i'),c=dkCur();if(e&&c&&c.r)e.innerHTML=dkInfoHtml(c.r)}
+function dkInfoHtml(r){
+  const d=dkDoc(r),nm=String(r[0]).toLowerCase(),same=x=>x.fid?x.fid===r[9]:String(x.client||'').toLowerCase()===nm;
+  const Q=S.quotes.filter(q=>q.status!=='rejected'&&same(q)),qi=new Set(Q.map(q=>'kp_'+q.id)),D=S.deals.filter(x=>x.stage!=='lost'&&!qi.has(x.id)&&same(x));
+  const deals=Q.map(q=>`<button class="btn sm" data-act="qa-open" data-id="${q.id}">КП № ${esc(q.num||'')} · ${short(q.total||0)} ₸</button>`).concat(D.map(x=>`<button class="btn sm" data-act="edit-deal" data-id="${x.id}">${esc((STAGES.find(s=>s.id===x.stage)||{}).name||'Сделка')} · ${short(+x.amount||0)} ₸</button>`)).join(' ');
+  const it=(t,v)=>v?`<div><dt>${t}</dt><dd>${v}</dd></div>`:'';
+  return it('Этап',esc(FSTAGE[r[4]]||FSTAGE.none))+it('Площадь',+d.area?fmt(+d.area)+' га':'')+it('Последний контакт',r[11]?fdate(r[11]):'нет в журнале')+it('Менеджер',esc(r[13]||'не закреплён'))+it('Надёжность',r[3]&&RISK[r[3]]?esc(RISK[r[3]].n):'')+it('Сделки',deals)
+    +(d.areaText?`<div style="grid-column:1/-1"><dt>Культуры и площади</dt><dd style="font-weight:400">${esc(String(d.areaText).slice(0,400))}</dd></div>`:'');
+}
+function dkDetail(){
+  const c=dkCur();if(!c)return `<p class="muted" style="margin:0">${tab==='today'?'Выберите дело слева: здесь откроется карточка клиента.':'Выберите хозяйство слева или найдите его по названию, селу, фамилии или телефону.'}</p>`;
+  if(!DK.f||DK.f.k!==DK.sel)DK.f=dkForm(c);
+  const {r,a}=c,f=DK.f,name=r?r[0]:(a.client||a.plan||'—');
+  const H=S.activities.filter(x=>x!==DK.f&&x.client&&(!isPlanned(x))&&(r?(x.fid?x.fid===r[9]:(dkFarm(x)||[])[9]===r[9]):x.client===a.client)).map(x=>({d:x.date,k:x.type,t:x.result||x.plan,m:x.manager,id:x.id,x:x.status==='failed'}))
+    .concat(S.agro.filter(x=>x.client&&(r?(x.fid?x.fid===r[9]:(dkFarm(x)||[])[9]===r[9]):x.client===a.client)).map(x=>({d:x.date,k:'Выезд агронома',t:x.result||x.work||x.goal,m:''}))).sort((x,y)=>x.d<y.d?1:-1);
+  const HL=H.slice(0,DK.hist?200:6),tel=/(\+?\d[\d\s()-]{8,}\d)/.exec((r&&r[10])||(a&&a.contact)||'');
+  const types=typesFor(f.type);
+  return `<button class="btn dk-b" data-act="dk-back">← К списку</button>
+  <div class="row" style="align-items:flex-start;gap:14px"><div style="flex:1 1 260px;min-width:0"><h2>${esc(name)}</h2><p class="muted" style="margin:7px 0 0">${r?esc([r[1]+' район',r[12],r[2]].filter(Boolean).join(', ')):a.client?'Хозяйство не найдено в охвате':''}</p>${r&&r[10]?`<p style="margin:8px 0 0;overflow-wrap:anywhere">${esc(r[10])}</p>`:''}</div>
+  <div class="row">${tel?`<a class="btn dk-tel" style="text-decoration:none;display:inline-flex;align-items:center" href="tel:${esc(tel[1].replace(/[^\d+]/g,''))}">Позвонить</a>`:''}${r?'<button class="btn" data-act="dk-card">Карточка хозяйства</button>':''}</div></div>
+  ${r?`<dl class="dk-i" id="dk-i">${dkInfoHtml(r)}</dl>`:''}
+  <div class="dk-w"><h3>${f.aid?'Закрыть дело от '+fdate(a.date):'Записать разговор'}</h3>
+    <div class="row">${types.map(t=>`<button class="dk-c${f.type===t?' on':''}" aria-pressed="${f.type===t}" data-act="dk-type" data-arg="${esc(t)}">${esc(t)}</button>`).join('')}</div>
+    <label>Контактное лицо<input id="dk_contact" value="${esc(f.contact)}"></label>
+    <label>Что планировали<input id="dk_plan" value="${esc(f.plan)}" placeholder="Цель разговора"></label>
+    <label>Чем закончилось<textarea id="dk_result" rows="2" placeholder="Коротко, своими словами">${esc(f.result)}</textarea></label>
+    <div class="row"><span class="muted" style="font-size:14px">Следующий контакт</span>${DK_NEXT.map(([v,t])=>`<button class="dk-c${f.next===v?' on':''}" aria-pressed="${f.next===v}" data-act="dk-next" data-arg="${v}">${t}</button>`).join('')}</div>
+    ${f.next?`<div class="row" style="align-items:end">${f.next==='d'?`<label>Дата<input type="date" id="dk_nextDate" value="${esc(f.nextDate)}" min="${todayStr()}"></label>`:''}<label style="flex:1 1 220px">Что сделать<input id="dk_nextPlan" value="${esc(f.nextPlan)}" style="width:100%"></label></div>`:''}
+    <div class="row" style="align-items:end"><label>Чья запись<select id="dk_manager"><option value="">— выберите —</option>${managers().map(m=>`<option${m===f.manager?' selected':''}>${esc(m)}</option>`).join('')}</select></label>
+    <button class="btn pri" data-act="dk-save">Сохранить</button>${f.aid?'<button class="btn" data-act="dk-fail">Не состоялось</button><button class="btn" data-act="edit-act" data-id="'+f.aid+'">Перенести</button>':''}<span role="status" style="font-weight:500;color:var(--accent);align-self:center">${esc(DK.msg)}</span></div>
+  </div>
+  <div><h3 style="margin-bottom:8px">История${H.length?' · '+H.length:''}</h3>${HL.map(h=>`<div class="dk-h"><span class="muted">${fdate(h.d)}</span><div${h.id?` style="cursor:pointer" data-act="edit-act" data-id="${h.id}"`:''}><b style="font-weight:600">${esc(h.k||'Запись')}</b>${h.x?' <span class="chip bad">не состоялось</span>':''} <span class="muted">${esc(h.m||'')}</span><p>${esc(h.t||'')}</p></div></div>`).join('')||'<p class="muted" style="margin:0">Контактов ещё не было. Первая запись появится здесь.</p>'}${H.length>HL.length?`<button class="btn sm" data-act="dk-hist">Показать всю историю</button>`:''}</div>`;
+}
+function vDesk(){
+  if(!farmIdx)loadFarmIdx();
+  /* список прокручивается отдельно: при перерисовке остаёмся на том же месте */
+  {const o=document.querySelector('.dk-l'),y=o&&DK.tab===tab?o.scrollTop:0;DK.tab=tab;if(y)queueMicrotask(()=>{const n=document.querySelector('.dk-l');if(n)n.scrollTop=y})}
+  return `<div class="dk${DK.open?' open':''}"><div class="dk-l"><div class="dk-f">${tab==='clients'?`<input id="dk_q" type="search" aria-label="Поиск клиента" placeholder="Найти клиента, село, контакт" value="${esc(DK.q)}">`:''}
+    <select id="dk_mgr" aria-label="Чей список"><option value="">Все менеджеры</option>${managers().map(m=>`<option${m===dkMgr()?' selected':''}>${esc(m)}</option>`).join('')}</select></div><div id="dk-list">${dkList()}</div></div>
+    <section class="dk-d" id="dk-d">${dkDetail()}</section></div>`;
+}
+const dkPaint=()=>{const e=$('#dk-d');if(e)e.innerHTML=dkDetail()};
+async function dkSave(fail){
+  const c=dkCur(),f=DK.f;if(!c||!f||DK.busy)return;const t=todayStr(),bad=m=>{DK.msg=m;dkPaint()};
+  const client=c.r?c.r[0]:c.a.client;
+  if(!f.manager)return bad('Выберите, чья это запись');
+  if(!fail){if(!client)return bad('У дела нет клиента: откройте «Перенести» и укажите его');if(!f.contact.trim()||!f.plan.trim()||!f.result.trim())return bad('Заполните контактное лицо, план и результат')}
+  if(f.next==='d'&&(!f.nextDate||f.nextDate<t))return bad('Поставьте дату следующего контакта');
+  const farm=c.r?{fid:c.r[9],fu:c.r[7],fdist:c.r[8],nofarm:false}:{},a=f.aid?byId(S.activities,f.aid):null;
+  const rec={...(a?noId(a):{date:t,client,createdAt:Date.now(),pay:'',...farm}),manager:f.manager,type:f.type,cat:kpiCat(f.type),contact:f.contact.trim(),plan:f.plan.trim(),result:f.result.trim(),status:fail?'failed':'done',src:'crm'};
+  if(a&&!fail&&a.date>t)rec.date=t;
+  DK.busy=true;let ok=false;
+  try{ok=await put('activities',a?a.id:newId('activities'),rec);
+    if(ok&&f.next){const nd=f.next==='d'?f.nextDate:addDays(t,+f.next);await put('activities',newId('activities'),{date:nd,manager:f.manager,client,type:f.type,cat:kpiCat(f.type),contact:rec.contact,plan:f.nextPlan.trim(),status:'',result:'',pay:'',src:'crm',createdAt:Date.now(),...(a?{fid:a.fid||farm.fid||'',fu:a.fu||farm.fu||'',fdist:a.fdist||farm.fdist||'',nofarm:!!a.nofarm}:farm)})}
+  }finally{DK.busy=false}
+  if(!ok)return bad('Не сохранилось. Проверьте связь и нажмите ещё раз');
+  /* остаёмся на клиенте, форма чистая */
+  if(c.r)DK.sel='f:'+c.r[8]+'|'+c.r[9];
+  DK.f=null;DK.msg='';toast(fail?'Отмечено: не состоялось':'Сохранено, запись засчитана в KPI');render();
+}
+document.addEventListener('input',e=>{const t=e.target,i=t&&t.id||'';if(!i.startsWith('dk_'))return;
+  if(i==='dk_q'){DK.q=t.value;DK.lim=40;$('#dk-list').innerHTML=dkList();return}
+  if(i==='dk_mgr'){DK.mgr=t.value;DK.all={};DK.lim=40;$('#dk-list').innerHTML=dkList();renderTabs();return}
+  if(DK.f)DK.f[i.slice(3)]=t.value});
+function deskAct(a,arg){
+  if(a==='dk-off'||a==='dk-on'){ls('crm_desk',a==='dk-on'?'1':'0');if(a==='dk-on')tab='today';render();scrollTo(0,0)}
+  else if(a==='dk-more')document.querySelector('.dk-more').classList.toggle('open');
+  else if(a==='dk-sel'){DK.sel=arg;DK.open=true;DK.f=null;DK.msg='';DK.hist=false;$('.dk').classList.add('open');$('#dk-list').innerHTML=dkList();dkPaint();if(innerWidth<=760)scrollTo(0,0);else{const d=$('#dk-d');if(d.getBoundingClientRect().top<0)d.scrollIntoView()}}
+  else if(a==='dk-back'){DK.open=false;$('.dk').classList.remove('open')}
+  else if(a==='dk-all'){DK.all[arg]=!DK.all[arg];$('#dk-list').innerHTML=dkList()}
+  else if(a==='dk-lim'){DK.lim+=60;$('#dk-list').innerHTML=dkList()}
+  else if(a==='dk-hist'){DK.hist=true;dkPaint()}
+  else if(a==='dk-type'){DK.f.type=arg;dkPaint()}
+  else if(a==='dk-next'){DK.f.next=arg;DK.msg='';dkPaint()}
+  else if(a==='dk-card'){const r=(dkCur()||{}).r;if(r){PK.map={fid:r[9],u:r[7],did:r[8],name:r[0],where:farmWhere(r)};farmCard('map');delete DK.doc[r[8]+'|'+r[9]]}}
+  else if(a==='dk-save')dkSave();
+  else if(a==='dk-fail')dkSave(true);
+}
 
 /* ---------- новая «Сводка» (вариант 2): KPI + продажи на одной вкладке; пока только у владельца ---------- */
 const newDash=()=>isOwner&&!viewAs;
@@ -3786,6 +3985,9 @@ function askWho(){
   });
 }
 function render(){
+  {const dk=isDesk();document.body.classList.toggle('desk',dk);if(dk&&!ls('crm_desk')){ls('crm_desk','1');tab='today'}if(!dk&&(tab==='today'||tab==='clients'))tab=tab==='today'?'dash':'reach'}
+  /* «Как: …» показывает и крупный шрифт, если он включён у этого сотрудника */
+  if(window.bigSet)bigSet(bigHas(viewAs?uidOfMgr(viewAs):myUid));
   renderTabs(); renderMe();
   document.body.classList.toggle('lock',!(ready&&isAdm()));
   if(isAgro()&&tab!=='agro'&&tab!=='products')tab='agro';
@@ -3798,7 +4000,7 @@ function render(){
   const v=$('#view');
   if(!ready){v.innerHTML='<div class="empty">Загрузка…</div>';return}
   if(tab==='data'&&!isOwner)tab='dash';
-  v.innerHTML=({dash:vDash,journal:vJournal,kpi:vKpi,reach:vReach,deals:vDeals,agro:vAgro,products:vProducts,data:vData}[tab]||vDash)();
+  v.innerHTML=({dash:vDash,journal:vJournal,kpi:vKpi,reach:vReach,deals:vDeals,agro:vAgro,products:vProducts,data:vData,today:vDesk,clients:vDesk}[tab]||vDash)();
   if(tab==='journal')fillJournal();
   if(tab==='products'&&cf.sub==='cat')fillCatalog();
   if(tab==='reach'&&dist)fillFarms();
@@ -4080,7 +4282,8 @@ document.addEventListener('click',async e=>{
   if(a==='toggle')return;
   if(a==='gps-wk'){gpsWk=Math.min(0,gpsWk+(+arg||0));render();return}
   e.stopPropagation();
-  if(a==='new-act')actForm();
+  if(a&&a.startsWith('dk-'))deskAct(a,arg);
+  else if(a==='new-act')actForm();
   else if(a==='edit-act')actForm(id);
   else if(a==='op-fail'){const x=byId(S.activities,id);if(x){await put('activities',id,{...noId(x),status:'failed'});toast('Отмечено: не состоялось')}}
   else if(a==='cl-log')actForm(null,{date:todayStr(),manager:meNow(),type:'Звонок',status:'done',client:arg});
