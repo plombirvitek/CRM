@@ -20,6 +20,7 @@ html.pole:root{--bg:#fff;--surface:#fff;--surface2:#f5ece8;--ink:#2a1118;--muted
  --f-body:"Wix Madefor Text","Segoe UI",Arial,sans-serif;--f-num:"Wix Madefor Display","Segoe UI",Arial,sans-serif;--f:var(--f-body);--pad:max(clamp(16px,3.4vw,52px),(100% - 1760px)/2)}
 /* печатные формы и заготовки PDF (их страница добавляет прямо в body) остаются в прежних цветах */
 html.pole :is(#pp_wrap,.qdoc,.docwrap,.pg,body>div[style*="-10000px"]){--ink:#262127;--muted:#63666A;--line:#dedddd;--surface:#fff;--surface2:#eeeded;--accent:#7C2529;--accent-soft:#f4e6e7;--good:#2a7d46;--good-soft:#dcefe2;--warn:#a85a00;--warn-soft:#ffeed8;--bad:#b42318;--bad-soft:#f8dedb;--f-body:"Onest",system-ui,sans-serif;--f-num:var(--f-body)}
+html.pole body>div[style*="-10000px"]{font-family:"Onest",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:14px;line-height:1.45;color:#262127}
 html.pole body{margin:0;background:#fff;font-family:var(--f-body);font-size:15px}
 html.pole .wrap{max-width:none;padding:0 0 28px;display:block}
 html.pole .wrap>:not(#pole){margin-inline:auto;width:calc(100% - 2*var(--pad));max-width:1760px}
@@ -68,7 +69,7 @@ html.pole :where(#view) .tbl td{padding-block:12px}
 html.pole tr.click:hover td,html.pole tr.r:hover td{background:#faf4f1}html.pole .panel tr.click:hover td{background:#f5ece8}
 html.pole .tw th{background:#fff}html.pole .tw tfoot td{background:#faf4f1;border-top:2px solid #ecdcd5}
 html.pole .panel :is(th,td:first-child){background:#faf4f1}html.pole .panel tr.click:hover td:first-child{background:#f5ece8}
-html.pole tr.grp td{letter-spacing:-.01em;text-transform:none;font:700 17px/1.3 var(--f-num)}
+html.pole tr.grp td${DOC}{letter-spacing:-.01em;text-transform:none;font:700 17px/1.3 var(--f-num)}
 html.pole .chip,html.pole .pill{font-size:13px;font-weight:600;padding:3px 11px;border-radius:13px}
 html.pole .chip:not(.good):not(.bad):not(.warn):not(.acc):not(.gchip){background:#f1e4df;color:#5a353c}
 html.pole .meter{background:#f1e4df}html.pole .meter i{background:#eaa02c}html.pole .meter.ok i{background:#2f7d4f}
