@@ -1,4 +1,4 @@
-<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body><script src="big.js"></script><script>/* Слой данных: Supabase вместо базы Claude. Тот же интерфейс window.claude.use('db'|'user'|'downloads'|'mcp'). */
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body><script src="big.js"></script><script src="pole.js"></script><script>/* Слой данных: Supabase вместо базы Claude. Тот же интерфейс window.claude.use('db'|'user'|'downloads'|'mcp'). */
 /* аварийный сброс: index.html?reset=1 очищает сохранённое в браузере (кроме входа) и открывает CRM заново */
 /* самовосстановление: если две загрузки подряд не дошли до конца (браузер завис на старых сохранённых данных) — очищаем их сами */
 (()=>{try{const n=+(localStorage.getItem('crm_boot_fail')||0);if(n>=2){const keep=['crm_sb_session','crm_draft_v1','crm_tab'].map(k=>[k,localStorage.getItem(k)]);localStorage.clear();keep.forEach(([k,v])=>{if(v!=null)localStorage.setItem(k,v)})}else localStorage.setItem('crm_boot_fail',String(n+1))}catch(e){}})();
@@ -49,7 +49,7 @@ async function ensureLogin(){
     try{const s=JSON.parse(lsGet(SK)||'null');if(s){sess=s;await token()}}catch(e){sess=null}
     if(!sess){if(document.body)await loginUI();else await new Promise(r=>addEventListener('DOMContentLoaded',r)).then(loginUI)}
     const r=await withRetry(()=>rest('profiles?user_id=eq.'+sess.uid+'&select=*'),5);const a=await r.json();
-    if(!a.length)throw new Error('Нет профиля');prof=a[0];if(window.bigFor)bigFor(prof.old_uid);try{const g=await rest('grants?old_uid=eq.'+encodeURIComponent(prof.old_uid)+'&select=prefix');window.__GR=(await g.json()).map(x=>x.prefix)}catch(e){window.__GR=[]}
+    if(!a.length)throw new Error('Нет профиля');prof=a[0];if(window.bigFor)bigFor(prof.old_uid);if(window.poleFor)poleFor(prof.old_uid);try{const g=await rest('grants?old_uid=eq.'+encodeURIComponent(prof.old_uid)+'&select=prefix');window.__GR=(await g.json()).map(x=>x.prefix)}catch(e){window.__GR=[]}
   })();
   loginP.catch(()=>{setTimeout(()=>{loginP=null},0)});
   return loginP;
@@ -1792,7 +1792,7 @@ function vDash2(){
 function vDash(){
   if(!S.activities.length&&!S.districts.length&&!S.deals.length)
     return empty('База пока пуста. Загрузите данные из ваших Google Таблиц на вкладке «Данные» или добавьте первое взаимодействие.',`<div class="row" style="justify-content:center"><button class="btn pri" data-tab="data">Открыть «Данные»</button><button class="btn" data-act="new-act">+ Взаимодействие</button></div>`);
-  if(newDash())return vDash2();
+  if(newDash())return window.poleOn&&poleOn()?poleDash():vDash2();
   const st=quarterStats(qsel),p=qsel===qOf(todayStr())?pace(qsel):null;
   const tv=st.rows.reduce((s,r)=>s+r.v,0),to=st.rows.reduce((s,r)=>s+r.o,0);
   const active=st.rows.filter(r=>r.v+r.o>0||DEFAULT_MGRS.some(d=>d.n===r.m));
@@ -1851,7 +1851,7 @@ function jstChips(){
   return `<div class="row" id="jchips" style="gap:6px">${c.map(([v,l])=>`<button class="btn sm${jf.st===v?' pri':''}" data-act="jst" data-arg="${v}">${l}</button>`).join('')}</div>`;
 }
 function vJournal(){
-  return `<div id="jopen"></div><div id="jcall"></div>
+  return `<div id="jopen"></div><div id="jcall"></div>${window.poleMgrs?poleMgrs():''}
   <div class="spread"><div class="row">${quarterSel()}
     ${managers().length>1?`<select id="jf-mgr" aria-label="Менеджер"><option value="">Все менеджеры</option>${managers().map(m=>`<option${m===jf.mgr?' selected':''}>${esc(m)}</option>`).join('')}</select>`:''}
     <select id="jf-type" aria-label="Вид"><option value="">Все виды</option>${(ROLE('inCall').includes(myUid)||isTop()||S.activities.some(x=>x.type===IN_CALL)?typesFor(IN_CALL):TYPES).map(t=>`<option${t===jf.type?' selected':''}>${t}</option>`).join('')}</select>
@@ -1935,6 +1935,7 @@ function fillJournal(){
     rows.sort((x,y)=>x.date<y.date?-1:x.date>y.date?1:0);
     const cnt0=$('#jcount'); if(cnt0)cnt0.textContent=rows.length+' дел';
     if(!rows.length){el.innerHTML=empty('Запланированных дел нет.','<button class="btn pri" data-act="new-plan">+ Запланировать</button>');return}
+    if(window.poleOn&&poleOn()){el.innerHTML=poleRecs(jPreview()?rows.filter(x=>x.date>=today):rows,true);return}
     const row=x=>`<tr class="click" data-act="edit-act" data-id="${x.id}"><td class="num${x.date<today?' ':''}" style="${x.date<today?'color:var(--bad)':''}">${fdate(x.date)}</td><td>${mgrCell(x.manager)}</td><td><b>${esc(x.client||'—')}</b>${farmMark(x)}${newMark(x)}${x.contact?`<div class="muted" style="font-size:12px">${esc(x.contact)}</div>`:''}${newLine(x)}</td><td>${x.type?`<span class="chip ${x.cat==='visit'?'acc':''}">${esc(x.type)}</span>`:''}</td><td class="clip">${esc(x.plan)}</td><td><button class="btn sm" data-act="done-act" data-id="${x.id}">Готово</button></td></tr>`;
     /* просроченные показываются сверху в блоке «Не закрыто», внизу их не дублируем */
     const g=[['Просрочено',jPreview()?[]:rows.filter(x=>x.date<today)],['Сегодня',rows.filter(x=>x.date===today)],['Позже',rows.filter(x=>x.date>today)]];
@@ -1951,7 +1952,9 @@ function fillJournal(){
     const r=kpiReason(x);
     return r?`<span class="chip ${x.date>today||!x.status?'':'warn'}">${esc(r)}</span>`:'<span class="chip good">засчитано</span>';
   };
-  el.innerHTML=`<div class="tbl"><table class="jt" style="min-width:1200px"><thead><tr><th>Дата</th><th>Менеджер</th><th>Клиент</th><th>Вид</th><th>План</th><th>Статус</th><th>Результат</th><th>KPI</th></tr></thead><tbody>${shown.map(x=>`<tr class="click" data-act="edit-act" data-id="${x.id}"><td class="num">${fdate(x.date)}</td><td>${mgrCell(x.manager)}</td><td><b>${esc(x.client)}</b>${farmMark(x)}${newMark(x)}${x.contact?`<div class="muted" style="font-size:12px">${esc(x.contact)}</div>`:''}${newLine(x)}</td><td>${x.type?`<span class="chip ${x.cat==='visit'?'acc':''}">${esc(x.type)}</span>`:''}</td><td class="clip">${esc(x.plan)}</td><td>${stChip(x)}</td><td class="clip">${esc(x.result)}</td><td>${kpiCell(x)}</td></tr>`).join('')}</tbody></table></div>${rows.length>shown.length?`<div style="text-align:center;margin-top:10px"><button class="btn" data-act="more-j">Показать ещё (${rows.length-shown.length})</button></div>`:''}`;
+  const more=rows.length>shown.length?`<div style="text-align:center;margin-top:10px"><button class="btn" data-act="more-j">Показать ещё (${rows.length-shown.length})</button></div>`:'';
+  if(window.poleOn&&poleOn()){el.innerHTML=poleRecs(shown)+more;return}
+  el.innerHTML=`<div class="tbl"><table class="jt" style="min-width:1200px"><thead><tr><th>Дата</th><th>Менеджер</th><th>Клиент</th><th>Вид</th><th>План</th><th>Статус</th><th>Результат</th><th>KPI</th></tr></thead><tbody>${shown.map(x=>`<tr class="click" data-act="edit-act" data-id="${x.id}"><td class="num">${fdate(x.date)}</td><td>${mgrCell(x.manager)}</td><td><b>${esc(x.client)}</b>${farmMark(x)}${newMark(x)}${x.contact?`<div class="muted" style="font-size:12px">${esc(x.contact)}</div>`:''}${newLine(x)}</td><td>${x.type?`<span class="chip ${x.cat==='visit'?'acc':''}">${esc(x.type)}</span>`:''}</td><td class="clip">${esc(x.plan)}</td><td>${stChip(x)}</td><td class="clip">${esc(x.result)}</td><td>${kpiCell(x)}</td></tr>`).join('')}</tbody></table></div>${more}`;
 }
 
 function vKpi(){
@@ -1982,9 +1985,9 @@ function vReach(){
   const agg=(a)=>({farms:a.reduce((s,d)=>s+(d.farmCount||0),0),cont:a.reduce((s,d)=>s+(d.contacted||0),0),c:a.reduce((s,d)=>s+(d.contracts||0),0),sales:a.reduce((s,d)=>s+(d.sales||0),0),area:a.reduce((s,d)=>s+(d.area||0),0)});
   const list=D.filter(d=>!reg||d.region===reg).sort((x,y)=>(x.region||'').localeCompare(y.region||'','ru')||x.name.localeCompare(y.name,'ru'));
   if(!farmIdx&&db)loadFarmIdx().then(()=>{if(tab==='reach'&&!dist)fillGS()});
-  return `<div class="panel" style="margin-bottom:12px"><input id="gq" type="search" placeholder="Поиск по всем хозяйствам: название, контакт" value="${esc(gq)}" style="width:100%;max-width:520px"><div id="gres"></div>${MAPB()?'<div style="margin-top:8px"><button class="btn sm" data-act="reach-map">🗺 Хозяйства на карте <span class="muted">(видно только вам)</span></button></div>':''}<div class="muted" style="font-size:11px;margin-top:6px">v89 · в индексе охвата: ${farmIdx?farmIdx.length:0} хозяйств</div></div>
+  return `<div class="panel gsp" style="margin-bottom:12px"><input id="gq" type="search" placeholder="Поиск по всем хозяйствам: название, контакт" value="${esc(gq)}" style="width:100%;max-width:520px"><div id="gres"></div>${MAPB()?'<div style="margin-top:8px"><button class="btn sm" data-act="reach-map">🗺 Хозяйства на карте <span class="muted">(видно только вам)</span></button></div>':''}<div class="muted" style="font-size:11px;margin-top:6px">v89 · в индексе охвата: ${farmIdx?farmIdx.length:0} хозяйств</div></div>
   <div class="grid kpis">${regs.map(r=>{const g=agg(D.filter(d=>d.region===r));return `<div class="panel kpi card" style="cursor:pointer;${reg===r?'border-color:var(--accent)':''}" data-act="pick-region" data-arg="${esc(r)}"><h3>${esc(r)}</h3><div class="v">${pct(g.cont,g.farms)}%</div><div class="s">${fmt(g.cont)} из ${fmt(g.farms)} хозяйств · ${fmt(g.c)} контрактов · ${short(g.sales)} ₸</div></div>`}).join('')}</div>
-  <div class="spread"><span class="muted">${reg?esc(reg)+' · ':''}${list.length} районов. Нажмите на район, чтобы увидеть хозяйства.</span>${reg?'<button class="btn sm" data-act="pick-region" data-arg="">Все области</button>':''}</div>
+  ${window.poleReach?poleReach(list):''}<div class="spread"><span class="muted">${reg?esc(reg)+' · ':''}${list.length} районов. Нажмите на район, чтобы увидеть хозяйства.</span>${reg?'<button class="btn sm" data-act="pick-region" data-arg="">Все области</button>':''}</div>
   <div class="tbl"><table><thead><tr><th>Район</th><th>Менеджеры</th><th class="r">Пашня, га</th><th class="r">Хозяйств</th><th style="min-width:130px">Охвачено</th><th class="r">Контрактов</th><th class="r">Реализация</th></tr></thead><tbody>${list.map(d=>`<tr class="click" data-act="open-dist" data-id="${d.id}"><td><b>${esc(d.name)}</b>${reg?'':`<div class="muted" style="font-size:12px">${esc(d.region)}</div>`}${d.dist?`<div class="muted" style="font-size:12px">${esc(d.dist)} км</div>`:''}</td><td>${esc(distEditors(d).join(', ')||'—')}</td><td class="r num">${d.area?fmt(d.area):''}</td><td class="r num">${d.farmCount?fmt(d.farmCount):''}</td><td>${d.farmCount?`<div style="display:flex;gap:8px;align-items:center"><span class="num" style="width:36px">${pct(d.contacted||0,d.farmCount)}%</span><div class="meter" style="flex:1"><i style="width:${pct(d.contacted||0,d.farmCount)}%"></i></div></div>`:''}</td><td class="r num">${d.contracts?fmt(d.contracts):''}</td><td class="r num">${d.sales?money(d.sales):''}</td></tr>`).join('')}</tbody></table></div>`;
 }
 let gq='',jnOpen=false,gForceQ='';
@@ -3789,6 +3792,9 @@ function askWho(){
 function render(){
   /* «Как: …» показывает и крупный шрифт, если он включён у этого сотрудника */
   if(window.bigSet)bigSet(bigHas(viewAs?uidOfMgr(viewAs):myUid));
+  /* pole.js — оформление «поле на закате», включено по списку внутри файла */
+  if(window.poleFor&&myUid)poleFor(myUid,viewAs);
+  if(window.poleOn&&poleOn())setTimeout(poleHero,0);
   renderTabs(); renderMe();
   document.body.classList.toggle('lock',!(ready&&isAdm()));
   if(isAgro()&&tab!=='agro'&&tab!=='products')tab='agro';
