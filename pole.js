@@ -17,7 +17,7 @@ const DOC=':not(:where(.qdoc,.qdoc *,.docwrap *,.doc,.doc *,.pg,.pg *,#q-docwrap
 const CSS=`
 html.pole:root{--bg:#fff;--surface:#fff;--surface2:#f5ece8;--ink:#2a1118;--muted:#6d4a50;--line:#efe3de;--accent:#7c1a2e;--accent-ink:#fff;--accent-soft:#fbe3dc;--orange:#eaa02c;--inp:#fff9ec;
  --good:#24693f;--good-soft:#d9eedd;--warn:#7a4a00;--warn-soft:#ffe7b3;--bad:#a3202f;--bad-soft:#fadcd8;color-scheme:light;
- --f-body:"Wix Madefor Text","Segoe UI",Arial,sans-serif;--f-num:"Wix Madefor Display","Segoe UI",Arial,sans-serif;--f:var(--f-body);--pad:max(clamp(16px,3.4vw,52px),(100% - 1760px)/2)}
+ --f-body:"Wix Madefor Text","Segoe UI",Arial,sans-serif;--f-num:"Wix Madefor Display","Segoe UI",Arial,sans-serif;--f:var(--f-body);--e-out:cubic-bezier(.23,1,.32,1);--pad:max(clamp(16px,3.4vw,52px),(100% - 1760px)/2)}
 /* печатные формы и заготовки PDF (их страница добавляет прямо в body) остаются в прежних цветах */
 html.pole :is(#pp_wrap,.qdoc,.docwrap,.pg,body>div[style*="-10000px"]){--ink:#262127;--muted:#63666A;--line:#dedddd;--surface:#fff;--surface2:#eeeded;--accent:#7C2529;--accent-soft:#f4e6e7;--good:#2a7d46;--good-soft:#dcefe2;--warn:#a85a00;--warn-soft:#ffeed8;--bad:#b42318;--bad-soft:#f8dedb;--f-body:"Onest",system-ui,sans-serif;--f-num:var(--f-body)}
 html.pole body>div[style*="-10000px"]{font-family:"Onest",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:14px;line-height:1.45;color:#262127}
@@ -69,14 +69,20 @@ html.pole :where(#view) .tbl td{padding-block:12px}
 html.pole tr.click:hover td,html.pole tr.r:hover td{background:#faf4f1}html.pole .panel tr.click:hover td{background:#f5ece8}
 html.pole .tw th{background:#fff}html.pole .tw tfoot td{background:#faf4f1;border-top:2px solid #ecdcd5}
 html.pole .panel :is(th,td:first-child){background:#faf4f1}html.pole .panel tr.click:hover td:first-child{background:#f5ece8}
-html.pole tr.grp td${DOC}{letter-spacing:-.01em;text-transform:none;font:700 17px/1.3 var(--f-num)}
+html.pole tr.grp td${DOC}{color:var(--ink);letter-spacing:-.01em;text-transform:none;font:700 17px/1.3 var(--f-num)}
 html.pole .chip,html.pole .pill{font-size:13px;font-weight:600;padding:3px 11px;border-radius:13px}
 html.pole .chip:not(.good):not(.bad):not(.warn):not(.acc):not(.gchip){background:#f1e4df;color:#5a353c}
 html.pole .meter{background:#f1e4df}html.pole .meter i{background:#eaa02c}html.pole .meter.ok i{background:#2f7d4f}
 html.pole .bar:not(div){background:#f1e4df}html.pole .bar:not(div) i{background:#eaa02c}
 html.pole .bar.g i{background:#2f7d4f!important}html.pole .bar.r i{background:#a3202f!important}
 html.pole .empty{border:0;background:#faf4f1;border-radius:24px;padding:36px 20px;font-size:16px}
-html.pole .muted[style*="font-size:12"]${DOC},html.pole .muted[style*="font-size:11"]${DOC}{font-size:13.5px!important}
+html.pole .muted[style*="font-size:10"]${DOC},html.pole .muted[style*="font-size:12"]${DOC},html.pole .muted[style*="font-size:11"]${DOC}{font-size:13.5px!important}
+html.pole [style*="opacity:.55"]${DOC}{opacity:1!important}html.pole .chip[style*="font-size:10"]{font-size:12.5px!important}
+html.pole :is(.wrap,.sheet) .sub${DOC}{font-size:12.5px;line-height:1.35}html.pole .oc${DOC}{font-size:12px;padding:1px 7px;border-radius:8px}html.pole .fld a{display:inline-block;padding:5px 6px;margin:-5px 0;font-size:13.5px!important}
+html.pole :is(p,.note,.rec p)${DOC}{text-wrap:pretty}html.pole :is(h1,h2,h3)${DOC}{text-wrap:balance}
+html.pole #view .panel>p.muted,html.pole .wrap p.note{max-width:78ch}
+html.pole .banner summary{padding:6px 0;margin:-6px 0}html.pole .banner a{display:inline-block;padding:4px 0;margin:-4px 0}
+html.pole ::selection{background:#ffd98a;color:#2a1118}html.pole :is(input,textarea){caret-color:#7c1a2e}
 html.pole .banner{background:#ffe7b3;color:#5a3500;border-radius:18px;padding:12px 20px!important;margin-bottom:12px}
 #poleBan{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start;margin-bottom:22px}#poleBan:not(:has(.banner)){display:none}#poleBan>*{flex:1 1 440px;min-width:0}#poleBan>:empty,#poleBan>:not(:has(.banner)){display:none}#poleBan #banner:has([data-act=qa-ok]){flex-basis:100%}html.pole #poleBan .banner{margin:0!important;border-radius:18px!important}html.pole #poleBan .banner+.banner{margin-top:12px!important}
 html.pole #banner .banner:has([data-act=qa-ok]){background:#5e1222;color:#fff;border-radius:24px;padding:22px 26px!important;font-weight:400}
@@ -100,13 +106,18 @@ html.pole .itrow .x,html.pole .qrow .x,html.pole .r .x{width:30px;height:30px;fo
 html.pole #npanel{border:0;border-radius:24px;box-shadow:0 24px 60px rgba(50,8,24,.35);color:var(--ink);top:78px;z-index:41}
 html.pole #npanel .nh,html.pole #npanel .ni{padding:13px 20px}
 html.pole .qa-list{border-radius:16px;border-color:#d9c3bd}
+/* отклик на нажатие и появление окон: коротко; окно проявляется при открытии, а не при каждой перерисовке формы */
+html.pole :is(.btn,.vtab,.soft,.pl,.tick i,.x,.bell,#pole .tab,.seg button){transition:transform .14s var(--e-out),background-color .14s ease}
+html.pole :is(.pc,.card,.kpi.card,.rec){transition:background-color .14s ease}
+@media(prefers-reduced-motion:no-preference){html.pole :is(.btn,.soft,.pl,.x,.bell,#pole .tab):active{transform:scale(.97)}
+ html.pole :is(#modal,#modal2):not([hidden]){animation:poleIn .2s var(--e-out)}@keyframes poleIn{from{opacity:0}}}
 html.pole #toast{background:#2a1118;color:#fff;border-radius:22px;padding:13px 24px;font-size:16px}
 
 /* шапка-картина */
 #pole{position:relative;isolation:isolate;overflow:hidden;color:#fff;background:#46102a;display:flex;flex-direction:column;margin-bottom:26px}
 #pole.home{min-height:690px;margin-bottom:36px}
 #pole>svg{position:absolute;z-index:-3;left:0;bottom:0;width:100%;height:100%}
-#pole>svg.fld{height:76px;z-index:-2}#pole.home>svg.fld{height:39%}
+#pole>svg.fld{height:54px;z-index:-2}#pole.home>svg.fld{height:39%}
 #pole .shade{position:absolute;inset:0;z-index:-1;background:linear-gradient(100deg,rgba(40,6,20,.5),rgba(40,6,20,.22) 45%,rgba(40,6,20,0) 70%)}
 #pole .top{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-start;gap:10px 14px;padding:18px var(--pad) 0;margin:0;border:0}
 #pole .top>.row{display:contents}
@@ -124,7 +135,7 @@ html.pole #toast{background:#2a1118;color:#fff;border-radius:22px;padding:13px 2
 #pole .pl:hover{background:rgba(58,12,24,.75)}#pole .pl.on{background:#fff;color:#5e1222;font-weight:650}
 #pole label[for=me]{order:7;margin-left:auto;color:#fff}#pole #me{order:8}#pole #va{order:9}#pole label[for=me][hidden]~#va{margin-left:auto}
 html.pole #pole select{min-height:36px;padding:0 10px;border:0;border-radius:18px;background:rgba(58,12,24,.6);color:#fff;font-size:15px;max-width:210px;width:auto}#pole select option{color:#2a1118;background:#fff}
-#pole .ttl{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:18px 48px;padding:22px var(--pad) 98px}
+#pole .ttl{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:18px 48px;padding:16px var(--pad) 70px}
 #pole.home .ttl{padding:34px var(--pad) 60px}
 #pole .ttl>div:first-child{flex:1 1 480px;max-width:820px}
 #pole .ttl h1{display:block;color:#fff;font:700 clamp(30px,3.5vw,50px)/1.05 var(--f-num);letter-spacing:-.03em;text-wrap:balance;margin:0}
@@ -196,12 +207,12 @@ html.pole .col>header b{font-size:17px;font-weight:650}html.pole .col>header .nu
 html.pole .col:nth-child(1)>header{background:#f3d3a0}html.pole .col:nth-child(2)>header{background:#f0ab54}html.pole .col:nth-child(3)>header{background:#e07a52}html.pole .col:nth-child(4)>header{background:#a83246;color:#fff}html.pole .col:nth-child(5)>header{background:#5e1222;color:#fff}
 html.pole .board .card,html.pole .sheet .card{border:0;border-radius:18px;background:#faf4f1;padding:16px 18px}html.pole .card:hover{background:#f5ece8}
 html.pole .board .card .num{font:700 23px/1.2 var(--f-num);letter-spacing:-.025em;order:-1}html.pole .board .card .spread{margin:0}
-html.pole .board .mv{margin-top:8px}html.pole .board .mv .btn{background:#ecdcd5}
+html.pole .board .card .muted[style]{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden}html.pole .board .mv{margin-top:8px}html.pole .board .mv .btn{background:#ecdcd5}
 html.pole .board .mv [aria-label="Дальше"]{font-size:0}html.pole .board .mv [aria-label="Дальше"]::after{content:"Дальше →";font-size:14px}
 
 /* Препараты */
 html.pole .cat{gap:14px;grid-template-columns:repeat(auto-fill,minmax(270px,1fr))}
-html.pole .pc{border:0;border-radius:22px;background:#faf4f1;padding:18px 20px;border-top:6px solid var(--gc,#ecdcd5)}html.pole .pc:hover,html.pole .pc:focus-visible{background:#f5ece8}
+html.pole .pc{border:0;border-radius:22px;background:#faf4f1;padding:18px 20px;background:color-mix(in srgb,var(--gc,#ecdcd5) 9%,#fbf7f5)}html.pole .pc:hover,html.pole .pc:focus-visible{background:color-mix(in srgb,var(--gc,#ecdcd5) 17%,#fbf7f5)}
 html.pole .pc .pn{font:700 18px/1.2 var(--f-num);letter-spacing:-.02em}html.pole .pc .pp{font-size:14.500px}
 html.pole .pmeta>div,html.pole .pan{background:#faf4f1;border-radius:16px;padding:12px 16px}html.pole .pmeta span{text-transform:none;letter-spacing:0;font-size:13px}
 
@@ -217,7 +228,7 @@ html.pole .cmt{border:0;border-radius:12px;background:#ffe7b3}html.pole .ib{bord
 @media(max-width:900px){html.pole .pcols{grid-template-columns:minmax(0,1fr)}
  #pole nav{order:5;flex:1 0 100%;margin-inline:calc(-1*var(--pad));padding-inline:var(--pad);width:calc(100% + 2*var(--pad))}#pole .bell{margin-left:auto}html.pole .aer svg{width:1000px;max-width:none}}
 @media(max-width:700px){#pole .tab.lnk{display:inline-flex}#pole .top>.row>.pl{display:none}#pole .top{padding-top:12px}
- #pole.home{min-height:0}#pole .ttl{padding:18px var(--pad) 74px}#pole.home .ttl{padding:22px var(--pad) 30px}#pole>svg.fld{height:58px}#pole.home>svg.fld{height:250px}html.pole .sheet form.f{grid-template-columns:minmax(0,1fr)}#pole .names{height:236px}
+ #pole.home{min-height:0}#pole .ttl{padding:16px var(--pad) 60px}#pole.home .ttl{padding:22px var(--pad) 30px}#pole>svg.fld{height:46px}#pole.home>svg.fld{height:250px}html.pole .sheet form.f{grid-template-columns:minmax(0,1fr)}#pole .names{height:236px}
  #pole .ttl p{font-size:16px!important}#pole label[for=me]{display:none}#pole #me,#pole #va{flex:1 1 0;max-width:none!important;margin:0!important}
  #pole .strip{padding-inline:0}#pole .strip .of,#pole .air{display:none}#pole .strip b{font-size:17px}#pole .strip .lean{order:-1;margin-bottom:4px;transform-origin:50% 100%;transform:rotate(var(--a))}#pole .strip .z1 .nm,#pole .strip .z2 b{color:#fff3d6}#pole .strip .z1:not(.z2) b{color:#3a0c18}#pole .strip .nm{display:block;writing-mode:vertical-rl;transform:rotate(180deg);font-size:14px}
  #pole .man{margin-bottom:0;flex-basis:100%}#pole .ctl select,#pole .ctl .pl{min-height:44px!important}
@@ -298,8 +309,16 @@ function sw(show){let b=q('.poleSw');if(!show){if(b)b.remove();return}if(!b){b=d
 function apply(v){v=!!v;if(v){css();root.dataset.pg=PG;root.classList.add('pole');build()}else if(on()){root.classList.remove('pole');unbuild()}}
 const dom=f=>document.readyState==='loading'?document.addEventListener('DOMContentLoaded',f):f();
 window.poleOn=on;
+/* клавиатура и программы чтения с экрана: строки и карточки, которые открываются кликом, доступны с Tab и Enter */
+const KB='.rec[data-act],.card[data-act],tr[data-act],.kpi[data-act],.cell[data-act]';
+function a11y(){if(!on())return;document.querySelectorAll(KB).forEach(n=>{if(!n.hasAttribute('tabindex'))n.tabIndex=0});
+ document.querySelectorAll('input[placeholder]:not([aria-label]),select:not([aria-label]),input.q:not([aria-label])').forEach(n=>{if(n.labels&&n.labels.length||n.title)return;
+  const t=n.matches('.q')?[(n.closest('tr')||n).querySelector('.pn,b')?.textContent,n.dataset.m].filter(Boolean).join(', '):n.placeholder||(n.options&&n.options[0]||{}).text;if(t)n.setAttribute('aria-label',t.trim())})}
+let a11yT=0;const watch=()=>new MutationObserver(()=>{if(!a11yT&&on())a11yT=setTimeout(()=>{a11yT=0;a11y()},120)}).observe(document.body,{childList:true,subtree:true});
+document.addEventListener('keydown',e=>{if(on()&&(e.key==='Enter'||e.key===' ')&&e.target.matches&&e.target.matches(KB)){e.preventDefault();e.target.dispatchEvent(new MouseEvent('click',{bubbles:true}))}});
 /* вход: вызывается, когда известен сотрудник; на главной ещё и при «Как: менеджер» — тогда показывается вид менеджера */
 window.poleFor=(uid,as)=>{const me=POLE.includes(uid);if(!as)set('crm_pole',me?'1':null);dom(()=>{apply(me&&!as&&!get('crm_pole_off'));sw(me&&!as)})};
+dom(watch);
 dom(()=>{if(get('crm_pole')&&!get('crm_pole_off')&&get('crm_sb_session')){apply(true);if(PG==='index')hero()}});
 
 /* ---------- index.html ---------- */
