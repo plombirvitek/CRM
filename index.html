@@ -767,7 +767,9 @@ function managers(){
   DIRS().forEach(n=>{if(!S.activities.some(a=>a.manager===n))s.delete(n)});
   return [...s].sort((a,b)=>a.localeCompare(b,'ru'));
 }
-function norms(){const d=byId(S.settings,'kpi');return {visit:+(d&&d.visit)||30,other:+(d&&d.other)||30}}
+/* норма на квартал: до 2027 года 30 и 30, с 2027 — из настроек (по умолчанию 30 выездов и 60 прочих) */
+const NORM_FROM='2027-Q1';
+function norms(q){if(q<NORM_FROM)return {visit:30,other:30};const d=byId(S.settings,'kpi');return {visit:+(d&&d.visit27)||30,other:+(d&&d.other27)||60}}
 /* Правило KPI как в таблице: засчитывается запись, где заполнены клиент, вид, контакт, план и результат, а статус «Выполнено».
    Кварталы до 4 кв. 2026 в таблице считались проще: все строки журнала за период. */
 const LEGACY_Q='2026-Q4';
@@ -785,7 +787,7 @@ function kpiKind(a,q){
   return kpiReason(a)?'':(a.type==='Выезд'?'visit':'other');
 }
 function quarterStats(q){
-  const [a,b]=qRange(q),N=norms(),today=todayStr();
+  const [a,b]=qRange(q),N=norms(q),today=todayStr();
   const rows=managers().map(m=>({m,v:0,o:0,bad:0}));
   const idx=Object.fromEntries(rows.map(r=>[r.m,r]));
   S.activities.forEach(x=>{
@@ -3765,7 +3767,7 @@ async function roleToggle(k,u,on){
 let dSub=(()=>{try{return localStorage.getItem('crm_dsub')||'people'}catch(e){return 'people'}})();
 function vData(){
   loadPNames();
-  const N=norms();
+  const N=norms(NORM_FROM);
   /* перерисовка только если индекс появился: иначе render→loadFarmIdx (сразу выходит, пока занят)→render зацикливается */
   if(!farmIdx&&db)loadFarmIdx().then(()=>{if(tab==='data'&&farmIdx)render()});
   const dsc=dupScan(),dn=dsc.blank.length+dsc.dups.length;
@@ -3774,7 +3776,7 @@ function vData(){
   const st=[['Взаимодействий',S.activities.length],['Выездов агронома',S.agro.length],['Районов',S.districts.length],['Хозяйств',S.districts.reduce((s,d)=>s+(d.farmCount||0),0)],['Сделок',S.deals.length],['Задач',S.tasks.length]];
   return nav+`<div class="dgrid">
     <div class="panel"><h3>В базе</h3><div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px">${st.map(([k,v])=>`<div><div class="num" style="font-size:18px;font-weight:700">${fmt(v)}</div><div class="muted" style="font-size:11.5px">${k}</div></div>`).join('')}</div></div>
-    <div class="panel"><h3>Нормы KPI на квартал</h3><form id="kpiForm" style="display:grid;grid-template-columns:1fr 1fr auto;gap:8px;align-items:end"><label class="fld"><span>Выездов</span><input id="n_visit" type="number" min="1" value="${N.visit}"></label><label class="fld"><span>Прочих контактов</span><input id="n_other" type="number" min="1" value="${N.other}"></label><button class="btn pri" type="submit">Сохранить</button></form><p class="muted" style="margin:6px 0 0;font-size:12px">На одного менеджера за квартал.</p></div>
+    <div class="panel"><h3>Нормы KPI на квартал с 2027 года</h3><form id="kpiForm" style="display:grid;grid-template-columns:1fr 1fr auto;gap:8px;align-items:end"><label class="fld"><span>Выездов</span><input id="n_visit" type="number" min="1" value="${N.visit}"></label><label class="fld"><span>Прочих контактов</span><input id="n_other" type="number" min="1" value="${N.other}"></label><button class="btn pri" type="submit">Сохранить</button></form><p class="muted" style="margin:6px 0 0;font-size:12px">На одного менеджера за квартал. Кварталы 2026 года считаются по 30 и 30.</p></div>
     ${bkPanel()}${gramPanel()}${stagePanel()}${dupPanel()}${isOwner?cdPanel():''}
     ${dn?`<div class="panel wide"><h3>Дубли в журнале</h3><p style="margin:0 0 10px">Найдено: дублей ${dsc.dups.length} (из них от первой версии загрузки: ${dsc.legacy}), пустых строк ${dsc.blank.length}. Остаётся запись с более полными данными.</p><button class="btn pri" data-act="dup-clean">Удалить ${dn}</button></div>`:''}
   </div>`;
@@ -3818,7 +3820,7 @@ function render(){
   if(tab==='reach'&&!dist)fillGS();
   if(ready&&!drReopened)setTimeout(reopenDraft,400);
   const f=$('#kpiForm');
-  if(f)f.addEventListener('submit',async e=>{e.preventDefault();const ok=await put('settings','kpi',{visit:+$('#n_visit').value||30,other:+$('#n_other').value||30});if(ok)toast('Нормы сохранены')});
+  if(f)f.addEventListener('submit',async e=>{e.preventDefault();const ok=await put('settings','kpi',{visit:30,other:30,visit27:+$('#n_visit').value||30,other27:+$('#n_other').value||60});if(ok)toast('Нормы сохранены')});
 }
 
 /* ---------- импорт из Google Таблиц ---------- */

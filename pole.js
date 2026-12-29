@@ -1,9 +1,10 @@
 /* Оформление «поле на закате»: общая шапка-картина и тема для всех страниц CRM.
-   Кому включено — список POLE (идентификатор из таблицы profiles); у остальных этот файл ничего не меняет.
+   Кому включено (Виктор, менеджеры и руководители) — список POLE (идентификатор из таблицы profiles); у остальных этот файл ничего не меняет.
    Внизу страницы есть кнопка «Прежний вид». Печатные формы (КП, договор, путевой лист, PDF) не затрагиваются.
    Устройство: gate (кому) → CSS → картина → шапка → блоки разделов index.html (берут данные из её глобальных S, quarterStats и т.п.). */
 (()=>{
-const POLE=['u_hgT9ICEs5lsbeakc9Uzojg' /* Виктор */];
+const POLE=['u_hgT9ICEs5lsbeakc9Uzojg' /* Виктор */,
+ /* менеджеры и руководители */'u_Kc7b2jwajv2x6gozRW9pvA','u_DwxWJgsbFM85c9jjFs1SdQ','u_6L34r1z_Um6IZ1Z77DAd5A','u_bzTiB6PUCHcHedMvBD6ZTw','u_39IVrASp4NjfURShmDb1eQ','u_l_2SsOyWwp9OPxOgs714dg','u_N1mRRDMzV2FoeLW9ulv_1g','u_wN8aim6j7HDRRNVqEUd3PQ','u_usmanov'];
 const root=document.documentElement,q=s=>document.querySelector(s);
 const PG=(/(plan|stock|waybill)\.html/.exec(location.pathname)||[])[1]||'index';
 const get=k=>{try{return localStorage.getItem(k)}catch(e){return null}},set=(k,v)=>{try{v==null?localStorage.removeItem(k):localStorage.setItem(k,v)}catch(e){}};
@@ -337,12 +338,23 @@ function heroText(){
  if(tab==='data')return ['Данные и доступы',dSub==='svc'?'Нормы, резервные копии и порядок в базе.':'Кто работает в CRM и что ему видно.'];
  if(tab==='kpi')return ['KPI по менеджерам',qLabel(qsel)+': норма, неделя и записи, которые не засчитаны.'];
  return ['CRM ФМРус','']}
+/* один менеджер: три участка поля — выезды, прочие контакты, продажи сезона */
+function heroOne(A){
+ const m=A.rows[0].m,Y=Math.max(2027,+qRange(qsel)[0].slice(0,4));pgLoad(Y);
+ const r={...A.rows[0],g:+(PGOAL[Y]||{})[m]||0,f:salesFact(Y)[m]||0},N=A.N,p=pace(qsel),cur=qsel===qOf(todayStr()),lv=N.visit-r.v,lo=N.other-r.o,ml=x=>(x/1e6).toLocaleString('ru-RU',{maximumFractionDigits:1});
+ const left=[lv>0?`${ru(lv)} ${word(lv,'выезд','выезда','выездов')}`:'',lo>0?`${ru(lo)} ${word(lo,'контакт','контакта','контактов')}`:''].filter(Boolean);
+ const t=left.length?`До нормы осталось ${left.join(' и ')}`:'Норма квартала выполнена';
+ const sale=!PGOAL[Y]?'Загружаю цель продаж.':r.g?`Продажи ${Y}: ${money1(r.f)} из ${money1(r.g)}, это ${pct(r.f,r.g)}%.`:`Продажи ${Y}: ${money1(r.f)}, цель не задана.`;
+ const P=[['Выезды',r.v/N.visit,r.v,' / '+N.visit],['Контакты',r.o/N.other,r.o,' / '+N.other],[r.g?'Продажи '+Y+', млн ₸':'Продажи '+Y+', цели нет',r.g?r.f/r.g:0,ml(r.f),r.g?' / '+ml(r.g):'']],R=P.map(x=>x[1]),f=F(3);
+ const ang=i=>(Math.atan((330+(i+.5)*448/3-((i+.5)*1120/3-60))*1.25/272*.39)*57.3).toFixed(0);
+ return {R,sel:-1,h:`<div class="ttl"><div><h1>${t}</h1><p>За ${qLabel(qsel)}${cur?`, прошло ${p}% квартала`:''}. ${sale}</p><div class="ctl">${quarterSel()}<button class="pl" data-tab="kpi">Подробно</button></div></div></div>
+ <div class="names">${P.map(([n,x,v,of],i)=>{const dx=((f.X(i+.5,222)/1000*3-(i+.5))*100).toFixed(0),gy=272*(1-Math.pow(Math.min(1,x),.9));return `<button class="strip" data-tab="${i===2?'deals':'kpi'}" aria-label="${E(n+': '+v+of)}"><span class="${gy>212?'z1 ':''}${!x||gy>250?'z2':''}" style="left:${dx}%;--a:${ang(i)}deg"><b>${v}<span class="of">${of}</span></b><span class="lean"><span class="nm">${n}</span></span></span></button>`}).join('')}</div>`}}
 function heroHome(){
- const A=act(),k=V.mode,N=A.rows.length,nr=k?A.N.other:A.N.visit,val=r=>k===2?r.f:k?r.o:r.v,goal=k===2?A.rows.reduce((s,r)=>s+r.g,0):nr*N,sum=A.rows.reduce((s,r)=>s+val(r),0),left=goal-sum,p=pace(qsel),cur=qsel===qOf(todayStr());
+ const A=act();if(A.rows.length===1)return heroOne(A);const k=V.mode,N=A.rows.length,nr=k?A.N.other:A.N.visit,val=r=>k===2?r.f:k?r.o:r.v,goal=k===2?A.rows.reduce((s,r)=>s+r.g,0):nr*N,sum=A.rows.reduce((s,r)=>s+val(r),0),left=goal-sum,p=pace(qsel),cur=qsel===qOf(todayStr());
  const R=A.rows.map(r=>k===2?(r.g?r.f/r.g:0):val(r)/nr),low=A.rows.filter(r=>val(r)<nr).length;let t,s;
  if(k===2){t=goal?`Продано ${money1(sum)} из ${money1(goal)}`:sum?`Продано ${money1(sum)}`:`Продаж сезона ${dseason} пока нет`;s=!A.G?'Загружаю цели из плана.':goal?`${pct(sum,goal)}% цели сезона ${dseason}. Считаются отгрузки и оплаты, на поле миллионы тенге.`:`Цели на ${dseason} год не заданы, их ставят в «Плане продаж».`}
  else{const w=k?['контакт','контакта','контактов']:['выезд','выезда','выездов'];t=left>0?`До нормы ${word(left,'остался','осталось','осталось')} ${ru(left)} ${word(left,...w)}`:k?'Норма контактов выполнена':'Норма выездов выполнена';
-  s=`${ru(sum)} из ${ru(goal)} за ${qLabel(qsel)}${cur?`, прошло ${p}% квартала`:''}. ${low?`Ниже нормы ${ru(low)} ${word(low,'менеджер','менеджера','менеджеров')}.`:'Норму выполнили все.'} Колосья дошли до горизонта, значит норма закрыта.`}
+  s=`${ru(sum)} из ${ru(goal)} за ${qLabel(qsel)}${cur?`, прошло ${p}% квартала`:''}. ${low?`Ниже нормы ${ru(low)} ${word(low,'менеджер','менеджера','менеджеров')}.`:'Норму выполнили все.'} ${left>0?'Когда колосья дойдут до горизонта, норма закрыта.':'Колосья дошли до горизонта.'}`}
  const sel=A.rows.findIndex(r=>r.m===V.man),r=A.rows[sel],f=F(N);
  const bar=(n,v,g,m)=>`<div class="mb"><div><span>${n}</span><b>${m?sh(v):v}${g?' из '+(m?money1(g):g):m?' ₸, цели нет':''}</b></div><div class="meter${g&&v>=g?' ok':''}"><i style="width:${g?Math.min(100,v/g*100):0}%"></i></div></div>`;
  let man='';if(r){const w=weekStats(wk).find(x=>x.m===r.m)||{fv:0,fo:0,pv:0,po:0},ds=S.districts.filter(d=>distEditors(d).includes(r.m)),reg=[...new Set(ds.map(d=>d.region))];
