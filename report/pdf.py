@@ -60,6 +60,8 @@ for x in N.get('money',[]):
     c=norm(x.get('client'));own=[m for m,_,a in acts if c and norm(a.get('client')) and (c in norm(a.get('client')) or norm(a.get('client')) in c)]
     if x.get('m') not in own:bad.append(f"{x.get('client')}: в сводке «{x.get('m')}», в журнале {sorted(set(own)) or 'клиента нет'}")
 if bad:sys.exit('Ошибка в narrative.json, менеджер не совпадает с журналом:\n'+'\n'.join(bad))
+K=next((r['data'] for r in D if r['coll']=='settings' and r['id']=='kpi'),{})
+nv,no=(30,30) if mon.year<2027 else (K.get('visit27') or 30,K.get('other27') or 60)
 fmt=lambda n:f'{n:,.0f}'.replace(',',' ')
 def table(head,rows,cls=''):
     return f"<table class='{cls}'><thead><tr>"+''.join(f'<th>{e(h)}</th>' for h in head)+"</tr></thead><tbody>"+''.join('<tr>'+''.join(f'<td>{c}</td>' for c in r)+'</tr>' for r in rows)+'</tbody></table>'
@@ -68,7 +70,7 @@ intro=(f"За неделю {P.rsplit(' ',1)[0]} {len(mg)} менеджеров �
        f"{t['встречи']} встреч в офисе. Выполнено {t['выполнено']}, в зачёт KPI идут {t['kpi_выезды']+t['kpi_прочие']}. ")+N.get('intro_money','')
 H=[f"<h1>Сводка по активности менеджеров, {e(P)}</h1><div class=meta><span>{dt.date.today():%d.%m.%Y}</span> · <span>@Виктор</span></div><p>{e(intro)}</p>",
 "<h2>Итоги по менеджерам</h2>",table(['Менеджер','Записей','Выезды','Звонки и WhatsApp','Встречи в офисе','Выполнено','Не выполнено','Без отметки','В KPI: выезды','В KPI: прочие'],[[e(c) for c in r] for r in T]+[[f'<b>{e(c)}</b>' for c in tot]],'small'),
-"<p>В KPI зачитываются выполненные записи с контактом, планом и результатом; норма на квартал — 30 выездов и 30 прочих контактов на менеджера.</p>"]
+f"<p>В KPI зачитываются выполненные записи с контактом, планом и результатом; норма на квартал — {nv} выездов и {no} прочих контактов на менеджера.</p>"]
 if silent:H.append(f"<p>Не внесли ни одной записи за неделю: {e(', '.join(silent))}.</p>")
 H.append("<h2>Деньги и сделки</h2>")
 if N.get('money_text'):H.append(f"<p>{e(N['money_text'])}</p>")
