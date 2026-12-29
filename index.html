@@ -127,11 +127,14 @@ async function tickAll(){
 setInterval(tickAll,20000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&sess)tickAll()});
 const db={collection:collRef};
+const callFn=async(fn,body)=>{await ensureLogin();const t=await token();let r;try{r=await fetch(URL_+'/functions/v1/'+fn,{method:'POST',headers:{apikey:PUB,Authorization:'Bearer '+t,'Content-Type':'application/json'},body:JSON.stringify(body)})}catch(e){throw new Error('Нет связи')}
+    let j={};try{j=await r.json()}catch(e){}if(!r.ok||j.error)throw new Error(j.error||('Ошибка '+r.status));return j};
 const user={async id(){await ensureLogin();return prof.old_uid},async isOwner(){await ensureLogin();return !!prof.is_admin},
   async canUsers(){await ensureLogin();return !!prof.user_admin},
   /* логины сотрудников: функция crm-users на сервере, проверяет владельца сама; ключи администратора только там */
-  async users(body){await ensureLogin();const t=await token();let r;try{r=await fetch(URL_+'/functions/v1/crm-users',{method:'POST',headers:{apikey:PUB,Authorization:'Bearer '+t,'Content-Type':'application/json'},body:JSON.stringify(body)})}catch(e){throw new Error('Нет связи')}
-    let j={};try{j=await r.json()}catch(e){}if(!r.ok||j.error)throw new Error(j.error||('Ошибка '+r.status));return j},
+  users:body=>callFn('crm-users',body),
+  /* «Агроном, ИИ»: функция agronom, ключ Claude только на сервере */
+  agronom:body=>callFn('agronom',body),
   async allProfiles(){await ensureLogin();const r=await rest('profiles?select=old_uid,name');return await r.json()},
   async profiles(ids){await ensureLogin();const r=await rest('profiles?select=old_uid,name');const a=await r.json();const m={};a.forEach(x=>m[x.old_uid]=x.name);return Object.fromEntries(ids.map(i=>[i,{id:i,name:m[i]||''}]))}};
 const downloads={async save({filename,data}){if(!(data instanceof Blob)){const x=(filename.split('.').pop()||'').toLowerCase();data=new Blob([data],{type:x==='html'?'text/html;charset=utf-8':x==='xlsx'?'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':x==='pdf'?'application/pdf':x==='csv'?'text/csv;charset=utf-8':'application/octet-stream'})}const a=document.createElement('a');a.href=URL.createObjectURL(data);a.download=filename;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},2000)}};
@@ -377,6 +380,7 @@ h3{color:var(--accent)}
       <a class="btn" id="planLink" href="plan.html" hidden style="text-decoration:none">План продаж</a>
       <a class="btn" id="wbLink" href="waybill.html" hidden style="text-decoration:none">Путевые листы</a>
       <a class="btn" id="stockLink" href="stock.html" hidden style="text-decoration:none" title="Остатки по складам и дебиторская задолженность">Остатки и долги</a>
+      <button class="btn" id="agBtn" data-ag="open" hidden>Спросить агронома</button>
       <button class="btn pri" id="newActBtn" data-act="new-act">+ Запись</button>
     </div>
   </div>
@@ -1714,7 +1718,7 @@ function farmForm(id,ext){
 function setTab(t){if(t==='data'&&!isOwner)t='dash';tab=t;ls('crm_tab',t);if(t!=='reach'){dist=''}render()}
 function renderTabs(){
   {const pl=document.getElementById('planLink');if(pl)pl.hidden=isAgro()||isLite()}
-  {const ag=isAgro()||isAcct(),b1=document.getElementById('newActBtn'),b2=document.getElementById('bell');if(b1)b1.hidden=ag;if(b2)b2.hidden=ag}
+  {const ag=isAgro()||isAcct(),b1=document.getElementById('newActBtn'),b2=document.getElementById('bell');if(b1)b1.hidden=ag;if(b2)b2.hidden=ag;const b3=document.getElementById('agBtn');if(b3)b3.hidden=!(window.agOn&&agOn())}
   const defs=isAcct()?[['deals','Сделки']]:isLite()?[['journal','Журнал'],['reach','Охват'],['products','Препараты']]:isAgro()?[['agro','Мои выезды'],['products','Препараты']]:[['dash','Сводка'],['journal','Журнал']].concat(newDash()?[]:[['kpi','KPI и план']]).concat([['reach','Охват'],['deals','Сделки'],['agro','Агроном'],['products','Препараты']]).concat(isOwner?[['data','Данные']]:[]);
   $('#tabs').innerHTML=defs.map(([id,n])=>`<button class="tab" role="tab" aria-selected="${tab===id}" data-tab="${id}">${n}</button>`).join('')
     /* на телефоне кнопки «План продаж», «Путевые листы», «Остатки и долги» показываем в этом же ряду */
@@ -2533,7 +2537,7 @@ function qEdit(id,pre){
   <datalist id="dl_dept">${depts.map(n=>`<option value="${esc(n)}">`).join('')}</datalist><datalist id="dl_prod">${names.map(prodOpt).join('')}</datalist>
   <div class="spread" style="margin:12px 0 4px;gap:8px;flex-wrap:wrap"><b>Препараты</b>${prItems().length?`<span class="row" style="gap:6px;align-items:center"><span class="muted" style="font-size:12px">Цены прайса ${PR_Y} для</span><select id="q_ptype" aria-label="Тип цены"><option value="farm">хозяйства (рекомендуемая)</option><option value="dealer">дилера (дилерская)</option></select><button type="button" class="btn sm" data-act="q-prfill" title="Проставить во все строки цену из прайса с учётом типа клиента и % предоплаты">Подставить цены прайса</button></span>`:''}</div>
   <div class="muted" style="font-size:12px;margin-bottom:4px">Название · количество · ед. · дата поставки · отпускная цена с НДС · сумма</div>
-  <div id="q-rows"></div><div class="row" style="gap:6px"><button type="button" class="btn sm" data-act="q-addrow">+ Препарат из каталога</button><button type="button" class="btn sm" data-act="q-addrow" data-arg="ext" title="Препарат, которого нет в каталоге и прайсе: название, единицу и цену впишите вручную">+ Не из каталога</button></div>
+  <div id="q-rows"></div><div class="row" style="gap:6px"><button type="button" class="btn sm" data-act="q-addrow">+ Препарат из каталога</button><button type="button" class="btn sm" data-act="q-addrow" data-arg="ext" title="Препарат, которого нет в каталоге и прайсе: название, единицу и цену впишите вручную">+ Не из каталога</button>${window.agOn&&agOn()?'<button type="button" class="btn sm" data-ag="open">Спросить агронома</button>':''}</div>
   <div class="spread" style="margin:10px 0"><b>Общая сумма поставки</b><b class="num" id="q-total">0 ₸</b></div>
   <div id="q-prinfo"></div>
   <div style="font-weight:600;margin-bottom:4px">Порядок оплаты</div>
@@ -4233,6 +4237,7 @@ M.addEventListener('mouseup',e=>{if(bdDown&&e.target===M)closeModal(h);bdDown=fa
 
 renderBell();init();
 </script>
+<script src="agronom.js"></script>
 
 <script>
 /* автообновление: раз в 12 часов (данные и так обновляются на лету) и сразу после выхода новой версии сайта — только когда не открыта форма и ничего не вводится */
@@ -4240,7 +4245,7 @@ renderBell();init();
 /* сравниваем с кодом, который реально загружен (страница могла прийти из кэша браузера старой) */
 const ME=[...document.scripts].filter(x=>!x.src).map(x=>x.textContent).sort((a,b)=>b.length-a.length)[0]||'';
 const busy=()=>{const m=['#modal','#modal2'].some(q=>{const e=document.querySelector(q);return e&&!e.hidden&&e.innerHTML.trim()});
-  const a=document.activeElement;const typing=a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&a.id!=='gq';const qa=[...document.querySelectorAll('input[id^="qa_"],textarea[id^="qa_"]')].some(e=>e.type!=='date'&&e.value.trim());return m||typing||qa||!!document.querySelector('#lg_e')};
+  const a=document.activeElement;const typing=a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&a.id!=='gq';const qa=[...document.querySelectorAll('input[id^="qa_"],textarea[id^="qa_"]')].some(e=>e.type!=='date'&&e.value.trim());return m||typing||qa||!!window.agBusy||!!document.querySelector('#lg_e')};
 const fresh=async()=>{try{const r=await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'});if(!r.ok)return null;const t=await r.text();return t.includes('</html>')?t:null}catch(e){return null}};
 const tick=async()=>{const t=await fresh();if(t&&ME&&!t.includes(ME))want=true;
   if(Date.now()-T0>EVERY)want=true;if(want&&!busy())location.reload()};
