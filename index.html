@@ -1,4 +1,4 @@
-<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body><script src="big.js"></script><script src="pole.js"></script><script>/* Слой данных: Supabase вместо базы Claude. Тот же интерфейс window.claude.use('db'|'user'|'downloads'|'mcp'). */
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body><script src="big.js"></script><script src="bonus.js"></script><script src="pole.js"></script><script>/* Слой данных: Supabase вместо базы Claude. Тот же интерфейс window.claude.use('db'|'user'|'downloads'|'mcp'). */
 /* аварийный сброс: index.html?reset=1 очищает сохранённое в браузере (кроме входа) и открывает CRM заново */
 /* самовосстановление: если две загрузки подряд не дошли до конца (браузер завис на старых сохранённых данных) — очищаем их сами */
 (()=>{try{const n=+(localStorage.getItem('crm_boot_fail')||0);if(n>=2){const keep=['crm_sb_session','crm_draft_v1','crm_tab'].map(k=>[k,localStorage.getItem(k)]);localStorage.clear();keep.forEach(([k,v])=>{if(v!=null)localStorage.setItem(k,v)})}else localStorage.setItem('crm_boot_fail',String(n+1))}catch(e){}})();
@@ -1722,6 +1722,7 @@ function renderTabs(){
   {const pl=document.getElementById('planLink');if(pl)pl.hidden=isAgro()||isLite()}
   {const ag=isAgro()||isAcct(),b1=document.getElementById('newActBtn'),b2=document.getElementById('bell');if(b1)b1.hidden=ag;if(b2)b2.hidden=ag;const b3=document.getElementById('agBtn');if(b3)b3.hidden=!(window.agOn&&agOn())}
   const defs=isAcct()?[['deals','Сделки']]:isLite()?[['journal','Журнал'],['reach','Охват'],['products','Препараты']]:isAgro()?[['agro','Мои выезды'],['products','Препараты']]:[['dash','Сводка'],['journal','Журнал']].concat(newDash()?[]:[['kpi','KPI и план']]).concat([['reach','Охват'],['deals','Сделки'],['agro','Агроном'],['products','Препараты']]).concat(isOwner?[['data','Данные']]:[]);
+  if(window.bonusOn&&bonusOn())defs.splice(1,0,['bonus','Премия']);
   $('#tabs').innerHTML=defs.map(([id,n])=>`<button class="tab" role="tab" aria-selected="${tab===id}" data-tab="${id}">${n}</button>`).join('')
     /* на телефоне кнопки «План продаж», «Путевые листы», «Остатки и долги» показываем в этом же ряду */
     +['planLink','wbLink','stockLink'].map(i=>document.getElementById(i)).filter(a=>a&&!a.hidden).map(a=>`<a class="tab lnk" href="${a.getAttribute('href')}">${a.textContent}</a>`).join('');
@@ -3813,7 +3814,9 @@ function render(){
   const v=$('#view');
   if(!ready){v.innerHTML='<div class="empty">Загрузка…</div>';return}
   if(tab==='data'&&!isOwner)tab='dash';
-  v.innerHTML=({dash:vDash,journal:vJournal,kpi:vKpi,reach:vReach,deals:vDeals,agro:vAgro,products:vProducts,data:vData}[tab]||vDash)();
+  if(tab==='bonus'&&!(window.bonusOn&&bonusOn()))tab='dash';
+  v.innerHTML=({bonus:window.vBonus,dash:vDash,journal:vJournal,kpi:vKpi,reach:vReach,deals:vDeals,agro:vAgro,products:vProducts,data:vData}[tab]||vDash)();
+  if(tab==='dash'&&window.bonusChip&&!(window.poleOn&&poleOn()))v.insertAdjacentHTML('afterbegin','<div style="margin-bottom:12px">'+bonusChip()+'</div>');
   if(tab==='journal')fillJournal();
   if(tab==='products'&&cf.sub==='cat')fillCatalog();
   if(tab==='reach'&&dist)fillFarms();
