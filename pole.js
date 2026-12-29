@@ -1,10 +1,8 @@
 /* Оформление «поле на закате»: общая шапка-картина и тема для всех страниц CRM.
-   Кому включено (Виктор, менеджеры и руководители) — список POLE (идентификатор из таблицы profiles); у остальных этот файл ничего не меняет.
+   Включено всем сотрудникам; кто нажал «Прежний вид», видит старое оформление (запоминается в браузере).
    Внизу страницы есть кнопка «Прежний вид». Печатные формы (КП, договор, путевой лист, PDF) не затрагиваются.
-   Устройство: gate (кому) → CSS → картина → шапка → блоки разделов index.html (берут данные из её глобальных S, quarterStats и т.п.). */
+   Устройство: CSS → картина → шапка → блоки разделов index.html (берут данные из её глобальных S, quarterStats и т.п.). */
 (()=>{
-const POLE=['u_hgT9ICEs5lsbeakc9Uzojg' /* Виктор */,
- /* менеджеры и руководители */'u_Kc7b2jwajv2x6gozRW9pvA','u_DwxWJgsbFM85c9jjFs1SdQ','u_6L34r1z_Um6IZ1Z77DAd5A','u_bzTiB6PUCHcHedMvBD6ZTw','u_39IVrASp4NjfURShmDb1eQ','u_l_2SsOyWwp9OPxOgs714dg','u_N1mRRDMzV2FoeLW9ulv_1g','u_wN8aim6j7HDRRNVqEUd3PQ','u_usmanov'];
 const root=document.documentElement,q=s=>document.querySelector(s);
 const PG=(/(plan|stock|waybill)\.html/.exec(location.pathname)||[])[1]||'index';
 const get=k=>{try{return localStorage.getItem(k)}catch(e){return null}},set=(k,v)=>{try{v==null?localStorage.removeItem(k):localStorage.setItem(k,v)}catch(e){}};
@@ -318,7 +316,7 @@ function a11y(){if(!on())return;document.querySelectorAll(KB).forEach(n=>{if(!n.
 let a11yT=0;const watch=()=>new MutationObserver(()=>{if(!a11yT&&on())a11yT=setTimeout(()=>{a11yT=0;a11y()},120)}).observe(document.body,{childList:true,subtree:true});
 document.addEventListener('keydown',e=>{if(on()&&(e.key==='Enter'||e.key===' ')&&e.target.matches&&e.target.matches(KB)){e.preventDefault();e.target.dispatchEvent(new MouseEvent('click',{bubbles:true}))}});
 /* вход: вызывается, когда известен сотрудник; на главной ещё и при «Как: менеджер» — тогда показывается вид менеджера */
-window.poleFor=(uid,as)=>{const me=POLE.includes(uid);if(!as)set('crm_pole',me?'1':null);dom(()=>{apply(me&&!as&&!get('crm_pole_off'));sw(me&&!as)})};
+window.poleFor=()=>{set('crm_pole','1');dom(()=>{apply(!get('crm_pole_off'));sw(true)})};
 dom(watch);
 dom(()=>{if(get('crm_pole')&&!get('crm_pole_off')&&get('crm_sb_session')){apply(true);if(PG==='index')hero()}});
 
