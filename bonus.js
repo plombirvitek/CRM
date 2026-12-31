@@ -36,6 +36,30 @@ function calc(){
 const t=n=>Math.round(n).toLocaleString('ru-RU'),T=n=>t(n)+' ₸';
 const total=rows=>rows.reduce((s,r)=>s+r.own+r.team,0);
 const pick=()=>{const all=calc(),m=viewAs||who;return {all,m,one:m?all.find(r=>r.m===m)||{m,head:HEADS.includes(m),deals:[],sum:0,own:0,team:0,teamRows:{},wait:0}:null}};
+/* Сбор дебиторки сезона 2026 на конец года. Оплаты с датой после 31.12 в него не входят;
+   поступившие с 1 января по последний день февраля доплачиваются отдельно. Оплаты без даты — до конца года. */
+const DZ_YEAR=2026;
+let DZ=null,dzAt=0,dzBusy=false;
+function dzLoad(){
+  if(dzBusy||Date.now()-dzAt<60000)return;dzBusy=true;
+  Promise.all(['dz/managers','dz/contractors'].map(c=>db.collection(c).get().then(s=>s.docs.map(x=>x.data()||{}))))
+    .then(([m,c])=>{DZ={m,c}}).catch(e=>console.error(e)).finally(()=>{dzBusy=false;dzAt=Date.now();if(tab==='bonus')render()});
+}
+function dzStat(m){
+  const cs=DZ.c.filter(c=>c.manager===m.name),end=`${DZ_YEAR}-12-31`,mar=`${DZ_YEAR+1}-03-01`;
+  let debt=0,after=0,late=0;
+  for(const c of cs){debt+=(c.start||0)-(c.paid||0);for(const p of c.pays||[])if(p.d>end){after+=p.s;if(p.d<mar)late+=p.s}}
+  const real=m.realized||0,paid=real-debt-after;
+  return {name:m.name,real,paid,late,pct:real>0?paid/real*100:0,latePct:real>0?late/real*100:0};
+}
+function dzPanel(one){
+  dzLoad();
+  if(!DZ)return '';
+  const rows=DZ.m.filter(m=>m.realized>0&&!m.fired&&(!one||m.name===one)).map(dzStat).sort((a,b)=>b.pct-a.pct);
+  if(!rows.length)return '';
+  const pc=v=>v.toLocaleString('ru-RU',{maximumFractionDigits:1})+'%';
+  return `<div class="panel" style="margin-top:14px"><h3>Сбор дебиторки за ${DZ_YEAR} год</h3>${table(['Менеджер','Реализовано','Оплачено на 31.12','% на 31.12','Доплачено с 1.01 до 1.03'],rows.map(r=>`<tr><td><b>${esc(r.name)}</b></td><td class="r">${money(r.real)}</td><td class="r">${money(r.paid)}</td><td class="r"><b>${pc(r.pct)}</b></td><td class="r">${r.late?`${money(r.late)} (+${pc(r.latePct)})`:'—'}</td></tr>`).join(''))}<p class="muted" style="margin:8px 0 0">Даты поступления вносятся на странице «Остатки и долги». Оплаты без даты считаются поступившими до конца года.</p></div>`;
+}
 /* строка на «Сводке» */
 window.bonusChip=()=>{
   if(!bonusOn()||!prItems().length)return '';
@@ -60,7 +84,7 @@ window.vBonus=()=>{
     if(one.head){const tr=Object.entries(one.teamRows).map(([n,v])=>`<tr><td>${esc(n)}</td><td class="r"><b>${T(v)}</b></td></tr>`).join('');
       h+=`<div class="panel" style="margin-top:14px"><h3>3% с продаж команды</h3>${tr?table(['Менеджер','Начислено'],tr):'<p class="muted">У команды пока нет отгрузок сезона.</p>'}</div>`}
   }
-  return h+`<p class="muted" style="margin-top:12px;max-width:80ch">Маржа: фактическая цена минус стоп-цена, без НДС. Стоп-цена зависит от предоплаты до отгрузки: от 70% по прайсу для 100%, от 30% уровень 50%, ниже уровень 0%. Процент сбора пока выбирается ползунком: дебиторки за ${YEAR} год в базе ещё нет. Долг, погашенный после 31 декабря и до 1 марта, доплачивается с тем же процентом. Квартальные бонусы добавим позже.</p>`;
+  return h+dzPanel(m)+`<p class="muted" style="margin-top:12px;max-width:80ch">Маржа: фактическая цена минус стоп-цена, без НДС. Стоп-цена зависит от предоплаты до отгрузки: от 70% по прайсу для 100%, от 30% уровень 50%, ниже уровень 0%. Процент сбора пока выбирается ползунком: дебиторки за ${YEAR} год в базе ещё нет. Долг, погашенный после 31 декабря и до 1 марта, доплачивается с тем же процентом. Квартальные бонусы добавим позже.</p>`;
 };
 document.addEventListener('input',e=>{if(e.target.id!=='bn-pct')return;pct=+e.target.value;$('#bn-pv').textContent=pct+'%';$('#bn-pay').textContent=T(+e.target.dataset.accr*pct/100)});
 document.addEventListener('change',e=>{if(e.target.id!=='bn-who')return;who=e.target.value;e.target.blur();render()});
