@@ -336,6 +336,15 @@ function calc(p,wi){let c=0,s=0,sold=0,free=0,man=false;
   return{c,s,sold,free,man};}
 const whIdx=()=>S.wh==='all'?-1:WH.indexOf(S.wh);
 const dzEnd=c=>c.start-c.paid;
+/* Даты поступления оплат: pays=[{d:'ГГГГ-ММ-ДД',s:сумма}]. Нужны для премии: считается то, что поступило до конца года.
+   Оплаты без даты (всё, что внесено раньше) считаются поступившими до конца года. Если «Оплачено» уменьшили
+   (исправили ошибку), сначала снимаются самые поздние датированные суммы. */
+function addPay(pays,delta,date){
+  const a=(pays||[]).map(x=>({...x}));
+  if(delta>0&&date)a.push({d:date,s:Math.round(delta*100)/100});
+  if(delta<0){a.sort((x,y)=>x.d.localeCompare(y.d));let left=-delta;while(left>0&&a.length){const l=a[a.length-1],cut=Math.min(l.s,left);l.s=Math.round((l.s-cut)*100)/100;left-=cut;if(l.s<=0)a.pop();}}
+  return a;
+}
 function mgrStat(m){const cs=D.contractors.filter(c=>c.manager===m.name);
   const dz=sum(cs,dzEnd),over=sum(cs,c=>c.overdue);
   return{m,dz,over,realized:m.realized,paid:m.realized-dz,pct:m.realized>0?(m.realized-dz)/m.realized*100:null,n:cs.filter(c=>dzEnd(c)>0).length};}
@@ -478,12 +487,16 @@ function openDrawer(kind,id,m){
   if(kind==='stock'){const p=id?D.stock.find(x=>x.id===id):{name:'',plan:0,w:WH.map(()=>({c:0,s:0,p:0}))};
     draft={name:p.name,plan:p.plan||'',w:p.w.map(w=>({c:w.c||'',s:w.s||'',p:w.p||'',f:hasF(w)?String(w.f):''}))};}
   else if(kind==='ctr'){const c=id?D.contractors.find(x=>x.id===id):{name:'',branch:'Кокшетау',manager:(D.managers[0]||{}).name||'',start:0,paid:0,overdue:0,deadline:'',prepayDate:'',prepaySum:0};
-    draft={name:c.name,branch:c.branch,manager:c.manager,start:c.start||'',paid:c.paid||'',overdue:c.overdue||'',deadline:c.deadline||'',prepayDate:c.prepayDate||'',prepaySum:c.prepaySum||''};}
+    draft={name:c.name,branch:c.branch,manager:c.manager,start:c.start||'',paid:c.paid||'',overdue:c.overdue||'',deadline:c.deadline||'',prepayDate:c.prepayDate||'',prepaySum:c.prepaySum||'',payDate:''};(c.pays||[]).forEach((x,i)=>draft['pay'+i]=x.d);}
   else{const mm=D.managers.find(x=>x.name===m);draft={realized:mm.realized};}
   S.drawer={kind,id,m,draft,sure:false};renderDrawer();
   const f=document.querySelector('#drawer input,#drawer select');if(f)f.focus();
 }
 function closeDrawer(){S.drawer=null;renderDrawer();if(S.dirty){S.dirty=false;render()}}
+function payList(d){
+  const c=d.id&&D.contractors.find(x=>x.id===d.id),a=c&&c.pays||[];
+  return a.length?`<p class="note" style="margin-bottom:4px">Поступления с датой (дату можно исправить):</p>${a.map((x,i)=>`<label>${fmt(x.s,0)} ₸<input type="date" data-f="pay${i}" value="${esc(d.draft['pay'+i])}"></label>`).join('')}`:'';
+}
 function renderDrawer(){
   const el=$('#drawer'),d=S.drawer;
   if(!d){el.className='';el.innerHTML='';return;}
@@ -504,11 +517,12 @@ function renderDrawer(){
     <label>Менеджер<select data-f="manager">${D.managers.filter(m=>!m.fired||c.manager===m.name).map(m=>`<option${c.manager===m.name?' selected':''}>${esc(m.name)}</option>`).join('')}</select></label>
     <label>ДЗ на начало, ₸<input data-f="start" inputmode="decimal" value="${esc(c.start)}"></label>
     <label>Оплачено, ₸<input data-f="paid" inputmode="decimal" value="${esc(c.paid)}"></label>
+    <label>Дата поступления новой оплаты<input type="date" data-f="payDate" value="${esc(c.payDate)}"></label>
     <label>Просрочено, ₸<input data-f="overdue" inputmode="decimal" value="${esc(c.overdue)}"></label>
     <label>Окончательный срок погашения<input type="date" data-f="deadline" value="${esc(c.deadline)}"></label>
     <label>Сумма предоплаты, ₸<input data-f="prepaySum" inputmode="decimal" value="${esc(c.prepaySum)}"></label>
     <label>Дата предоплаты<input type="date" data-f="prepayDate" value="${esc(c.prepayDate)}"></label></div>
-    <div class="calc">Остаток ДЗ на конец: <b id="cend"></b> ₸ · % погашено: <b id="cpct"></b></div><div class="warnline" id="cwarn"></div>`;}
+    <div class="calc">Остаток ДЗ на конец: <b id="cend"></b> ₸ · % погашено: <b id="cpct"></b></div><div class="warnline" id="cwarn"></div>${payList(d)}`;}
   else{body=`<h2>Реализация по менеджеру</h2><p style="margin:-6px 0 14px"><b>${esc(d.m)}</b></p>
     <label>Реализовано за сезон, ₸<input data-f="realized" inputmode="decimal" value="${esc(d.draft.realized)}"></label>
     <div class="calc">Остаток ДЗ (по контрагентам): <b id="mdz"></b> ₸<br>Оплачено: <b id="mpaid"></b> ₸ · % сбора: <b id="mpct"></b></div><div class="warnline" id="mwarn"></div>`;}
@@ -547,6 +561,11 @@ async function save(){
       const rec={name,branch:x.branch,manager:x.manager,start:num(x.start),paid:num(x.paid),overdue:num(x.overdue),deadline:x.deadline||null,prepayDate:x.prepayDate||null,prepaySum:num(x.prepaySum),viewers:viewersFor(x.manager)};
       if(rec.paid>rec.start)return err('Оплачено больше, чем ДЗ на начало.');
       if(rec.overdue>rec.start-rec.paid)return err('Просрочено больше, чем остаток ДЗ.');
+      const old=d.id&&D.contractors.find(c=>c.id===d.id)||{},delta=rec.paid-(old.paid||0);
+      if(delta>0&&!x.payDate)return err('Укажите дату поступления оплаты.');
+      if(delta>0&&x.payDate>todayISO())return err('Дата поступления не может быть в будущем.');
+      const pays=addPay((old.pays||[]).map((p,i)=>({d:x['pay'+i]||p.d,s:p.s})),delta,x.payDate);
+      if(pays.length)rec.pays=pays;
       d.busy=true;renderDrawer();
       const id=d.id||'c'+rnd();await put('dz/contractors',id,rec);
       const i=D.contractors.findIndex(c=>c.id===id);if(i>=0)D.contractors[i]={...rec,id};else D.contractors.push({...rec,id});
@@ -658,7 +677,7 @@ async function handleFile(f){
     /* долги уволенного менеджера в 1С ещё могут числиться за ним — ведём их на преемника (heir) */
     if(d.target!=='stock')d.inc.cs.forEach(c=>{const m=mgrByName(c.manager);if(m&&m.fired&&m.heir)c.manager=m.heir;});
     d.diff=d.target==='stock'?diffStock(d.inc):diffDz(d.inc);
-    d.fname=f.name;d.phase='preview';d.err='';d.rm=false;
+    d.fname=f.name;d.phase='preview';d.err='';d.rm=false;d.payDates={};
   }catch(err){d.err=err.message||'Не удалось прочитать файл.';d.phase='pick';}
   renderDrawer();
 }
@@ -673,6 +692,9 @@ function importHTML(d){
   const li=(a,fn)=>a.slice(0,12).map(fn).join('')+(a.length>12?`<li class="muted">…и ещё ${a.length-12}</li>`:'');
   const nm=x=>esc(x.name);
   const newMg=stock?[]:[...new Set(df.add.map(x=>x.manager).concat(df.chg.map(x=>x.n.manager)).concat(d.inc.ms.map(m=>m.name)))].filter(n=>!D.managers.some(m=>m.name===n));
+  const inc=stock?[]:payRows(df);
+  const dflt=d.inc.date||todayISO();
+  const payBox=inc.length?`<h3>Когда поступили новые оплаты</h3><p class="note" style="margin-top:-4px">Проставлена дата выгрузки. Если деньги пришли в другой день, исправьте.</p>${inc.map(r=>`<label>${esc(r.name)} · ${fmt(r.delta,0)} ₸<input type="date" data-pay="${esc(key(r.name))}" value="${esc((d.payDates||{})[key(r.name)]||dflt)}"></label>`).join('')}`:'';
   return`<h2>Что изменится</h2><p class="note" style="margin-top:-6px">Файл: <b>${esc(d.fname)}</b> · строк в файле: ${df.total}${d.inc.date?` · данные на ${fdate(d.inc.date)}`:''}</p>
   <div class="sumrow"><span class="a">Новых: ${nA}</span><span class="c">Изменится: ${nC}${nMg?` + итоги менеджеров: ${nMg}`:''}</span><span class="m">Нет в файле: ${nM}</span></div>
   ${none?'<div class="calc">Файл совпадает с тем, что уже в CRM, — записывать нечего.</div>':''}
@@ -682,12 +704,20 @@ function importHTML(d){
   ${nMg?`<h3>Реализация по менеджерам</h3><ul class="dl">${df.mchg.map(m=>{const c=D.managers.find(x=>x.name===m.name);return`<li>${esc(m.name)}<small>${c?fmt(c.realized,0)+' → ':'новый · '}${fmt(m.realized,0)}</small></li>`;}).join('')}</ul>`:''}
   ${nM?`<h3>Есть в CRM, но нет в файле</h3><ul class="dl">${li(df.miss,x=>`<li>${nm(x)}</li>`)}</ul>
    <label class="chk2"><input type="checkbox" data-act="rm" ${d.rm?'checked':''}> <span>Удалить из CRM то, чего нет в файле. По умолчанию они остаются как есть.</span></label>`:''}
+  ${payBox}
   <div id="err" role="alert">${esc(d.err||'')}</div>
   <div class="actions"><button class="btn pri" data-act="apply" ${none||d.busy?'disabled':''}>${d.busy?'Записываю…':'Применить'}</button><button class="btn" data-act="imp-again" ${d.busy?'disabled':''}>Другой файл</button><button class="btn" data-act="close" ${d.busy?'disabled':''}>Отмена</button></div>`;
 }
+/* контрагенты, у которых по файлу выросло «Оплачено» */
+function payRows(df){
+  return[...df.chg.map(x=>({name:x.name,delta:x.n.paid-(x.c.paid||0)})),...df.add.map(n=>({name:n.name,delta:n.paid}))].filter(r=>r.delta>0);
+}
 async function many(fns){for(let i=0;i<fns.length;i+=8)await Promise.all(fns.slice(i,i+8).map(f=>f()))}
 async function applyImport(){
-  const d=S.drawer,df=d.diff;if(!df||d.busy)return;d.busy=true;d.err='';renderDrawer();let msg;
+  const d=S.drawer,df=d.diff;if(!df||d.busy)return;
+  const dflt=d.inc.date||todayISO(),dateOf=n=>(d.payDates||{})[key(n)]??dflt;
+  if(d.target!=='stock'&&payRows(df).some(r=>!dateOf(r.name)||dateOf(r.name)>todayISO())){d.err='Проверьте даты поступления оплат: они должны быть заполнены и не в будущем.';renderDrawer();return;}
+  d.busy=true;d.err='';renderDrawer();let msg;
   try{
     if(d.target==='stock'){
       const ops=[];
@@ -709,8 +739,9 @@ async function applyImport(){
         const nm={id:'m'+rnd(),name:n.manager,branch:n.branch,realized:0,uid:'',leaders:[],viewers:[]};D.managers.push(nm);mops.push(()=>put('dz/managers',nm.id,strip(nm)));}
       await many(mops);
       const ops=[];
-      df.chg.forEach(x=>{const rec={...strip(x.c),...x.n,viewers:viewersFor(x.n.manager)};Object.assign(x.c,rec);ops.push(()=>put('dz/contractors',x.c.id,rec));});
-      const added=df.add.map(n=>({id:'c'+rnd(),...n,viewers:viewersFor(n.manager)}));
+      df.chg.forEach(x=>{const rec={...strip(x.c),...x.n,viewers:viewersFor(x.n.manager)};
+        const pays=addPay(x.c.pays,x.n.paid-(x.c.paid||0),dateOf(x.name));if(pays.length)rec.pays=pays;else delete rec.pays;Object.assign(x.c,rec);ops.push(()=>put('dz/contractors',x.c.id,rec));});
+      const added=df.add.map(n=>({id:'c'+rnd(),...n,viewers:viewersFor(n.manager),...(n.paid>0?{pays:addPay([],n.paid,dateOf(n.name))}:{})}));
       added.forEach(n=>ops.push(()=>put('dz/contractors',n.id,strip(n))));
       if(d.rm)df.miss.forEach(c=>ops.push(()=>del('dz/contractors',c.id)));
       await many(ops);
@@ -895,6 +926,7 @@ document.addEventListener('change',e=>{
 document.addEventListener('input',e=>{
   const t=e.target;
   if(t.id==='q'){S.q=t.value;stockTable();return;}
+  if(t.dataset&&t.dataset.pay!=null&&S.drawer){(S.drawer.payDates=S.drawer.payDates||{})[t.dataset.pay]=t.value;return;}
   if(t.id==='dq'){S.dzQ=t.value;dzTable();return;}
   const f=t.dataset&&t.dataset.f;if(!f||!S.drawer)return;const x=S.drawer.draft;
   const m=/^w(\d)([cpsf])$/.exec(f);
