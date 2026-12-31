@@ -53,6 +53,13 @@ os.makedirs(out,exist_ok=True)
 if not os.path.exists(NJ) or '--facts' in sys.argv:
     json.dump(facts,open(os.path.join(out,'facts.json'),'w'),ensure_ascii=False,indent=1);print('facts.json');sys.exit()
 N=json.load(open(NJ));e=lambda s:html.escape(str(s if s is not None else ''))
+# Сверка денег с журналом: менеджер в таблице должен совпадать с автором записи о клиенте (полное ФИО, не сокращение)
+norm=lambda s:''.join(ch for ch in (s or '').lower() if ch.isalnum())
+bad=[]
+for x in N.get('money',[]):
+    c=norm(x.get('client'));own=[m for m,_,a in acts if c and norm(a.get('client')) and (c in norm(a.get('client')) or norm(a.get('client')) in c)]
+    if x.get('m') not in own:bad.append(f"{x.get('client')}: в сводке «{x.get('m')}», в журнале {sorted(set(own)) or 'клиента нет'}")
+if bad:sys.exit('Ошибка в narrative.json, менеджер не совпадает с журналом:\n'+'\n'.join(bad))
 K=next((r['data'] for r in D if r['coll']=='settings' and r['id']=='kpi'),{})
 nv,no=(30,30) if mon.year<2027 else (K.get('visit27') or 30,K.get('other27') or 60)
 fmt=lambda n:f'{n:,.0f}'.replace(',',' ')
